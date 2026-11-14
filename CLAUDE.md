@@ -9,8 +9,14 @@ This file gives Claude (or any developer) the context needed to work on this cod
 The architecture changed on 2026-05-31 — Meta business verification was denied, so the app no longer uses the official Threads API. Instead it uses **Apify** to scrape public posts, sends them through a **Supabase Edge Function** which filters and dedupes, then forwards qualifying leads to a **Telegram bot** with quick-action buttons (DM on Instagram, View Post). The Expo web/mobile dashboard still exists as a backup view but Telegram is the primary interface now.
 
 Two audience types are targeted:
-1. **Artists looking for producers/beats/mixing/mastering** — original audience
+1. **Artists looking for BEATS** — narrowed on 2026-11-14 from "beats/mixing/mastering"
+   to beats only. See [Intent analysis](#intent-analysis-gemini).
 2. **Producers selling or struggling to sell beats** — anyone posting their own beats, including #typebeat promo. The owner's website helps producers grow beat sales, so a promoter is a customer, not a reject.
+
+A **third, separate** system was added on 2026-11-14 for B2B outreach to music
+businesses (studios, labels, production companies) for custom beat work — see
+[b2b-leads/README.md](b2b-leads/README.md). It is deliberately not part of this
+pipeline: different audience, different offer, different channel, own storage.
 
 Owner: sfooxbeats (sfooxbeats@gmail.com) — **complete beginner** in app development. Explanations should be plain-language and detailed.
 
@@ -393,6 +399,21 @@ reads an empty `instagram_url` as a signal to swap the Telegram button to
 message them from his own logged-in Reddit account; this script never logs
 in anywhere, it only discovers the lead.
 
+### ⚠️ BROKEN as of 2026-11-14 — Reddit returns 403 on every search
+
+Every `reddit.com/r/<sub>/search/` request now comes back **403**, including
+through the real-Chrome Scrapling path that used to work. Confirmed in
+`scraper.log` across all 8 subreddit/keyword pairs on 2026-11-14: each logs
+`returned status 403` and `found 0 candidates`. Threads in the same run works
+fine (133 posts), so this is Reddit-side, not a Scrapling or Chrome problem.
+
+Reddit has been tightening anonymous access progressively since the 2023 API
+pricing change — the `.json` shortcut went first (already recorded below), and
+the HTML search endpoint has now followed. **The Reddit scraper is currently
+contributing zero leads.** Options not yet tried: the official Reddit API with
+a registered app (free for low volume, OAuth, and the one route that is
+explicitly permitted), or `old.reddit.com/r/<sub>/search`.
+
 **Signal-to-noise:** Reddit's search is fuzzy/semantic, not literal like
 Threads'. A search for "need beats" in r/WeAreTheMusicMakers surfaced real
 leads ("I need a producer") alongside unrelated discussion ("When
@@ -418,6 +439,46 @@ this whole local-scraper approach was built to avoid).
 To run manually: `venv\Scripts\python.exe scrape_reddit.py` (all pairs) or
 `... scrape_reddit.py makinghiphop "need beats"` (one pair, for testing).
 
+## b2b-leads — music businesses for custom beat work (added 2026-11-14)
+
+A **separate** pipeline from everything above. Full detail in
+[b2b-leads/README.md](b2b-leads/README.md); the essentials:
+
+Targets studios, labels and production companies in UK/US/AU (+FR, +CA) and
+sells **custom beat production** by email, rather than DMing individual artists.
+Local-first: SQLite + CSV, no new cloud service, no new credentials.
+
+**The finding that shaped it:** no maps API returns an email. Google Places has
+no email field at all (verified against its Place Details field list). It
+returns `websiteUri`, and businesses publish a contact address on their own
+site on purpose. So: Places/OSM → website → fetch their public contact page →
+extract the address. Measured **~50% hit rate** on real studio websites.
+
+**Why email and not DMs:** harvesting emails from Threads/Reddit posts does not
+work. Of 2,093 leads collected to 2026-11-14, only **67 had an email (3%)** —
+55 of 750 BUYERs. Businesses publish emails; individual artists don't.
+
+**Cost $0 at our volume.** `websiteUri` is a Google Enterprise-tier field →
+1,000 free calls/month, but one search returns up to 60 businesses, so the
+real ceiling is ~60,000 businesses/month. `MAX_SEARCHES = 120` is a hard stop.
+
+**Two legal rules baked into the code, not left to memory:**
+- `extract_email.py` **scores generic inboxes above named ones**. Under UK PECR
+  a generic company inbox is a corporate subscriber needing no prior consent; a
+  named person's work address is an individual subscriber and needs it.
+- **Canada is off by default.** CASL penalties reach $10m and the conspicuous-
+  publication route requires the address was published by that person — the
+  CompuFinder decision found that may fail for directory-sourced addresses.
+
+**Known limit:** the free OSM source has the wrong geography — of 300
+contactable businesses it found, only **14** were in the requested countries.
+It is overwhelmingly German/Swiss/Eastern European. The Google path with
+`regionCode` is required for UK/US/AU, and needs an API key.
+
+**Do not add `shop=music` to the OSM query.** It is retail — record shops and
+instrument stores, which don't commission beats. It pulled in 2,245 junk rows
+and dropped the email hit rate from 50% to 30%.
+
 ## Intent analysis (Gemini)
 
 Keyword matching cannot do this job and was replaced on 2026-09-03. It could not tell
@@ -429,7 +490,7 @@ returns `{ verdict, why, dm }`.
 
 | Verdict | Meaning | Telegram? |
 |---|---|---|
-| `BUYER` | Wants to *receive* beats, mixing, mastering, audio/podcast editing | 💰 yes |
+| `BUYER` | Wants to *receive* **beats, and only beats** | 💰 yes |
 | `PRODUCER` | Makes beats and is trying to sell them — the website's audience | 🎹 yes |
 | `IRRELEVANT` | Competitors touting the same services, job adverts, general chat | no |
 | `UNREVIEWED` | Gemini failed after retries | ⚠️ yes, flagged |
@@ -444,6 +505,20 @@ gets asked about their sales and is never offered beats.
 The prompt's core instruction is **direction**: is the poster asking to *receive*
 something (buyer) or offering to *give* something (promoter)? "post your links" and
 "send me your beats" are buyers even though they read like offers.
+
+### BEATS ONLY (narrowed 2026-11-14)
+
+`BUYER` used to cover anyone wanting beats **or** mixing **or** mastering **or**
+podcast/audio editing. It is now beats only. Someone asking for loops, sample
+packs, drum kits, one-shots, MIDI, presets, a course, mixing, mastering, podcast
+or audio editing, cover art, a feature or studio time is now `IRRELEVANT` — even
+though they are genuinely asking to receive something, which is why the prompt
+lists the exclusions explicitly rather than relying on the model to infer them.
+The system prompt also opens with a blunt "BEATS ONLY" paragraph, because the
+model otherwise drifts back to offering the other services sfoox can do.
+
+Expect delivered BUYER volume to fall. That is the point — the previous filter
+was delivering podcast-editing and mixing enquiries that nobody was following up.
 
 DM rules baked into the prompt: lowercase, must open with "saw", and must never claim
 an action that has not happened ("sent you", "just listened"). An earlier draft

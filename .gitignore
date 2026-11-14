@@ -53,3 +53,8 @@ local-scraper/venv/
 local-scraper/*.json
 local-scraper/__pycache__/
 local-scraper/scraper.log
+
+# b2b-leads: third-party contact data, never commit
+b2b-leads/prospects.db
+b2b-leads/prospects.csv
+b2b-leads/__pycache__/
