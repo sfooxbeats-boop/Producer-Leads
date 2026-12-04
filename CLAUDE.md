@@ -85,6 +85,13 @@ SUPABASE_SERVICE_ROLE_KEY  # Auto-injected by Supabase
 SUPABASE_URL               # Auto-injected by Supabase
 ```
 
+Local scraper secrets (project `.env`, gitignored — read by
+`local-scraper/scrape_reddit.py`):
+```
+REDDIT_CLIENT_ID       # free "script" app from reddit.com/prefs/apps
+REDDIT_CLIENT_SECRET   # app-only OAuth; the account PASSWORD is never used
+```
+
 **Supabase personal access tokens expire roughly every 90 days.** When
 `functions deploy` returns `401 Unauthorized`, that is the cause — generate a
 fresh one at supabase.com/dashboard/account/tokens.
@@ -369,28 +376,15 @@ which don't exist as settable switches on that cmdlet.
 
 ## Reddit scraper (fourth lead source, added 2026-09-04)
 
-`local-scraper/scrape_reddit.py` — same free, no-login approach as the
-Threads scraper, added because Threads' matching phrases run out fast (see
-above). Runs via Task Scheduler task `ProducerLeads-RedditScraper`, 10:00 and
-18:00 daily — offset from the Threads scraper's 09:00/16:00/21:00 so the two
-don't compete for Chrome at the same time.
+`local-scraper/scrape_reddit.py` — added because Threads' matching phrases run
+out fast (see above). Runs via Task Scheduler task `ProducerLeads-RedditScraper`,
+10:00 and 18:00 daily.
 
-**Why two requests per lead:** Reddit's search-results page shows title,
-subreddit, and relative time, but **not the author**. The author only
-appears on the individual post's own page, as the `author` attribute on its
-`<shreddit-post>` custom element. Skipping this would leave every Reddit
-lead with the same blank username, and the Edge Function's per-user dedup
-(`eq('username', ...)`) would then treat the second Reddit lead ever seen as
-a duplicate of the first — so: search page for candidates → filter to fresh
-ones → visit each survivor's own page for its author. `MAX_DETAIL_FETCHES`
-(25) caps how many of these per-post lookups happen in one run.
-
-**Reddit blocks its own `.json` API shortcut now.** The well-known
-`reddit.com/r/.../comments/ID/title.json` trick returns 403 even through the
-same real-Chrome method that works for the normal HTML page — confirmed by
-testing both. Reddit tightened this after their 2023 API pricing changes.
-Plain `curl` to the search endpoint also gets a 403 bot-challenge page; only
-the real-Chrome approach gets through.
+**Rewritten 2026-12-04 to use Reddit's official Data API** — see
+[the fix](#-fixed-2026-12-04--rewritten-onto-the-official-reddit-api) below.
+Unlike the Threads scraper it no longer uses Scrapling or Chrome at all, so the
+10:00/18:00 offset from the Threads scraper is now only about tidiness, not
+Chrome contention.
 
 **No Instagram equivalent for Reddit leads.** `instagram_url` is sent as
 `''` (satisfies the NOT NULL column) rather than null. The Edge Function
@@ -399,20 +393,100 @@ reads an empty `instagram_url` as a signal to swap the Telegram button to
 message them from his own logged-in Reddit account; this script never logs
 in anywhere, it only discovers the lead.
 
-### ⚠️ BROKEN as of 2026-11-14 — Reddit returns 403 on every search
+### ✅ FIXED 2026-12-04 — rewritten onto the official Reddit API
 
-Every `reddit.com/r/<sub>/search/` request now comes back **403**, including
-through the real-Chrome Scrapling path that used to work. Confirmed in
-`scraper.log` across all 8 subreddit/keyword pairs on 2026-11-14: each logs
-`returned status 403` and `found 0 candidates`. Threads in the same run works
-fine (133 posts), so this is Reddit-side, not a Scrapling or Chrome problem.
+**What broke:** every `reddit.com/r/<sub>/search/` request returned **403**
+from ~2026-11-14, including through the real-Chrome Scrapling path that used to
+work. `scraper.log` holds 576 of them across all 8 pairs; Threads in the same
+runs worked fine (133 posts), so it was Reddit-side. Reddit has been closing
+anonymous access since the 2023 API pricing change — the `.json` shortcut went
+first, the HTML search endpoint followed. **Reddit contributed zero leads for
+three weeks.**
 
-Reddit has been tightening anonymous access progressively since the 2023 API
-pricing change — the `.json` shortcut went first (already recorded below), and
-the HTML search endpoint has now followed. **The Reddit scraper is currently
-contributing zero leads.** Options not yet tried: the official Reddit API with
-a registered app (free for low volume, OAuth, and the one route that is
-explicitly permitted), or `old.reddit.com/r/<sub>/search`.
+**`old.reddit.com` is not the way around it.** It answers **200**, which looks
+like success in a status check, but the body is a *"Welcome to Reddit / Log in
+or sign up"* wall — no `data-author`, no `thing` divs, no results at all.
+Verified 2026-12-04 on both `/search/` and `/search.json`. A 200 here means
+blocked, not working; don't let that mislead a future debugging session.
+
+**The fix: app-only OAuth against the official API.** Credentials are a free
+`script` app from reddit.com/prefs/apps → `REDDIT_CLIENT_ID` +
+`REDDIT_CLIENT_SECRET` in `.env`.
+
+- Token: `POST https://www.reddit.com/api/v1/access_token`, HTTP Basic
+  (`client_id` as user, `client_secret` as password), body
+  `grant_type=client_credentials`. Tokens last 3600s.
+- API calls go to **`https://oauth.reddit.com`**, not `www.reddit.com`, with
+  header `Authorization: bearer <token>` (lowercase `bearer`).
+- **No Reddit password is involved.** The other documented flow,
+  `grant_type=password`, does want the account password and is deliberately not
+  used.
+
+**The rewrite came out better than what it replaced**, not just working again:
+
+| | Old (HTML) | New (API) |
+|---|---|---|
+| Requests per run | 1 per pair + 1 per post | **1 per pair** |
+| Posts per run | capped at 25 (`MAX_DETAIL_FETCHES`) | **uncapped** |
+| Author | needed a second page fetch | **in the listing** |
+| Post body | **title only** | **title + `selftext`** |
+| Chrome / Scrapling | required | **not used** |
+
+The author problem is what forced two requests per lead before: the HTML search
+page omitted it, and a blank username would have made the Edge Function's
+per-user dedup treat every Reddit lead after the first as a duplicate.
+
+The `selftext` gain matters most. Gemini was previously judging intent from a
+bare title like "Need beats" with no context. `normalizeReddit()` in
+`ingest-leads` already joins `title` + `selftext` — **it was written for this
+and had never been fed it.** No Edge Function change was needed.
+
+**Verify setup in one command:**
+
+```powershell
+cd "C:\Users\KATANA\Desktop\Producer Leads\local-scraper"; venv\Scripts\python.exe scrape_reddit.py --check
+```
+
+`--check` validates credentials, gets a token, runs one search and prints what
+came back — sending nothing. `--dry-run` does a full run and prints instead of
+posting to `ingest-leads`.
+
+**Not verified end-to-end yet:** whether an app-only token can read
+`/r/{sub}/search` specifically. The token request shape was confirmed live (it
+returns a clean `401` on deliberately invalid credentials, so it reaches
+Reddit's auth endpoint and is well-formed), but `reddit.com/dev/api` could not
+be fetched to confirm the endpoint's scope requirement, and the search itself
+can't be exercised without real credentials. `--check` reports either outcome
+plainly.
+
+**Rate limit:** free tier is ~100 queries/minute per client ID. This makes
+about 8 calls per run, twice a day. `api_get()` also reads the
+`x-ratelimit-remaining` header and backs off if it ever drops below 10.
+Reddit's free-tier terms describe it as for non-commercial use; at ~16
+read-only requests/day this is far below anything requiring a licence, but if
+the volume ever grows that is the conversation to have with Reddit.
+
+### ⛔ Automated Reddit DMs — deliberately not built
+
+Asked for on 2026-12-04 and **declined, with the reason recorded here so it
+isn't re-litigated.** Reddit's own
+[Spam policy](https://support.reddithelp.com/hc/en-us/articles/360043504051-Spam)
+defines spam as *"repeated or unsolicited actions (whether automated or manual)
+that negatively affect users"* and lists **"sending large amounts of
+unsolicited chat or private messages"** as a likely violation, alongside *"using
+tools (e.g., bots, generative AI tools) that ... facilitate the proliferation of
+spam."* Hand-written-by-Gemini doesn't exempt it; volume and unsolicitedness are
+the test. Most of the subreddits above restrict PMs outright on top of that.
+
+Automating it would risk the account the DMs must be sent from — the same
+account-ban risk the no-login design of this whole folder exists to avoid, and
+the same conclusion already reached for
+[Instagram and Threads](#telegram-bot-info).
+
+**What exists instead:** the Telegram message for each Reddit lead carries a
+**pre-filled** compose link (`reddit.com/message/compose/?to=&subject=&message=`),
+so Gemini's DM is already in the box and sending is one tap plus a human
+decision. That is the automation ceiling on this platform.
 
 **Signal-to-noise:** Reddit's search is fuzzy/semantic, not literal like
 Threads'. A search for "need beats" in r/WeAreTheMusicMakers surfaced real
@@ -422,11 +496,23 @@ needed — the same Gemini BUYER/PRODUCER/IRRELEVANT pass already used for
 Threads handles it; verified 11 of 12 candidates correctly classified in one
 test run.
 
-**Current subreddit/keyword pairs** (8, in `scrape_reddit.py`):
-`makinghiphop` × (`looking for producer`, `need beats`, `need a mix`),
-`trapproduction` × `need beats`, `Beatmakers` × `need beats`,
-`WeAreTheMusicMakers` × `need mixing`, `podcasting` × `need editor`,
-`mixingmastering` × `need help mixing`.
+**Current subreddit/keyword pairs** (8, in `scrape_reddit.py`) — **all beats,
+revised 2026-12-04**:
+`makinghiphop` × (`looking for producer`, `need beats`, `looking for beats`,
+`buy beats`), `trapproduction` × `need beats`, `Beatmakers` × (`need beats`,
+`selling beats`), `WeAreTheMusicMakers` × `looking for beats`.
+
+Four pairs were **removed**: `makinghiphop` × `need a mix`,
+`WeAreTheMusicMakers` × `need mixing`, `podcasting` × `need editor`, and
+`mixingmastering` × `need help mixing`. When the Gemini filter was narrowed to
+[beats only](#beats-only-narrowed-2026-11-14) on 2026-11-14 nobody updated this
+list, so half of every Reddit run was spending requests and Gemini calls to
+produce leads the filter was guaranteed to classify `IRRELEVANT`. All four
+remaining subreddits are ones that returned real results before the 403s, so
+they are known to exist and carry this kind of post.
+
+`Beatmakers` × `selling beats` is there to find `PRODUCER` verdicts — people
+trying to sell their own beats, which is loopgem.com's audience.
 
 **Instagram itself was tested and ruled out** as a fourth source: hashtag
 pages (`/explore/tags/...`) — the only way to discover posts by topic rather
@@ -656,6 +742,9 @@ npx expo export --platform web && cp privacy.html dist/privacy.html
 17. **Gemini keys from AI Studio can start with `AQ.` rather than `AIza`.** Both are valid. They authenticate via the `x-goog-api-key` header or `?key=`, **not** as a `Bearer` token (that returns 401).
 18. **AI Studio needs a Google Cloud project** before it will enable the "Create key" button. Create one free at console.cloud.google.com first; no card required.
 19. **Bash heredocs mangle this file's template literals.** Writing `index.ts` through a `cat <<'EOF'` heredoc fails with "unexpected EOF". Use the Write tool for that file.
+20. **`old.reddit.com` returns 200 for a block.** Anonymous requests get a "Welcome to Reddit / Log in or sign up" page with a **200** status and ~339 KB of body, so a status-code check reads it as success. Check for actual result markup, not the status. See the [Reddit section](#-fixed-2026-12-04--rewritten-onto-the-official-reddit-api).
+21. **Reddit API calls go to `oauth.reddit.com`, not `www.reddit.com`.** The token request is the one exception (`www.reddit.com/api/v1/access_token`). Using `www` for API calls returns 403 — the same 403 that looks like a block.
+22. **Reddit's bearer header is lowercase.** `Authorization: bearer <token>`, per Reddit's own examples, not `Bearer`.
 
 ## Open-source alternatives (investigated 2026-09-03)
 
@@ -718,6 +807,16 @@ filters. Instagram is the obvious next source and is already built (see below).
 - ❌ `isMusicLead` keyword filter — replaced by Gemini, delivered junk leads
 - ❌ Template-based DM generator — replaced by Gemini, could not read context
 - ❌ Self-hosted open-source scrapers — investigated and rejected, see above
+
+### 🔑 Waiting on the owner
+- **Reddit API credentials.** `scrape_reddit.py` is rewritten and ready but
+  inert until `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` are in `.env` — free
+  `script` app at reddit.com/prefs/apps, then
+  `venv\Scripts\python.exe scrape_reddit.py --check`. Reddit has contributed
+  zero leads since 2026-11-14.
+- **Google Maps API key** for `b2b-leads` (`GOOGLE_MAPS_API_KEY`). The free OSM
+  source has the wrong geography — 14 of 300 contactable businesses were in
+  UK/US/AU. See [b2b-leads/README.md](b2b-leads/README.md).
 
 ### ⏳ Future / Optional
 - Re-enable the Instagram task (`2AQ1GZEJweccCbL8O`) and its webhook/schedule.
