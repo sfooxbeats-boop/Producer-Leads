@@ -545,6 +545,41 @@ keeping the two-part shape.
 `analyzeBatch()` re-aligns results on the `i` index the model echoes back, so a
 dropped item cannot shift every later verdict onto the wrong post.
 
+### UNREVIEWED leads arriving with no DM — fixed 2026-12-04
+
+**Symptom:** in the 21 days to 2026-12-04, 87 leads came in `UNREVIEWED` and
+**82 of them had an empty `dm`**. That is ~15% of all leads overall and 40%+ on
+bad days (28, 20, 12, 10, 9, 8 in a single day). A lead with no DM cannot be
+contacted, which made this the blocker on automating outreach at all.
+
+**Root cause — one failed call lost a whole batch.** `analyzeBatch()` returns
+one verdict list for all its posts, so any failure marked *every* post in that
+batch `UNREVIEWED` with an empty dm. That is why the daily counts came in
+near-multiples of the batch size.
+
+Three fixes, all in `analyzeBatch()`:
+
+1. **Individual retry fallback.** When every attempt on a batch fails, the posts
+   are re-run **one per call** before giving up. A single post is a much smaller
+   prompt and response, so it usually succeeds where the batch didn't — and a
+   post that still fails now costs one lead instead of ten.
+2. **`parseModelJson()` salvages the response.** `responseMimeType:
+   'application/json'` is honoured *almost* always; occasionally the array
+   arrives inside a ```json fence or behind a line of prose. A bare
+   `JSON.parse` threw on those — and since the request is identical every retry,
+   it threw on all 4 attempts and the batch was lost. The helper strips fences
+   and, failing that, takes the outermost `[ ... ]`.
+3. **Exponential backoff on the exception path too.** It used to wait a flat 3s
+   there (only the HTTP-error path backed off), which is not enough to clear a
+   real rate limit.
+
+`BATCH` also went **10 → 5**: a shorter response is less likely to be truncated
+or malformed in the first place, and the 6.5s inter-batch spacing — not the
+batch size — is what governs the request rate against Gemini's 15/min free tier.
+
+`finishReason` is now logged when it isn't `STOP`, so a truncated response says
+so in the function logs instead of looking like a transient fault.
+
 **Cost: $0.** ~10 calls/day against a free tier of 15 RPM and 1M tokens/day.
 
 ## Common Commands
@@ -577,7 +612,27 @@ npx expo export --platform web && cp privacy.html dist/privacy.html
 - Bot: **@ProducerLeadsbot** (t.me/ProducerLeadsbot)
 - Chat ID: `7813158930`
 - **Important:** the user must have started a chat with the bot at least once. Otherwise Telegram returns `400 chat not found`.
-- Each lead message has two inline keyboard buttons: `📸 DM on Instagram` (opens `instagram.com/{username}`) and `🧵 View Post` (opens the original Threads post).
+- Each lead message carries a **tap-to-send keyboard** (rebuilt 2026-12-04 by
+  `buildButtons()`): `📋 Copy DM` puts the whole Gemini-written message on the
+  clipboard via Telegram's `copy_text` button, `💬 Open DM` opens the actual DM
+  thread, and `🧵 View Post` opens the original post. Reddit's button goes
+  further and arrives **pre-filled** — its compose URL takes the message as a
+  query parameter.
+- **`💬 Open DM` uses `https://ig.me/m/<username>`, not `instagram.com/<username>`.**
+  ig.me is Meta's own documented deep link and opens the conversation; the plain
+  profile URL only opens their page, leaving you to find the message button.
+- **Why sending is not automated** — this was asked for three times, so the
+  reasons are recorded here rather than re-derived. There is no sanctioned way
+  to cold-DM on either platform: Threads has **no messaging API at all**, and
+  Instagram's Messaging API can only send inside a 24-hour window that opens
+  when *the user messages you first*. The two documented ways to message outside
+  that window (One-Time Notifications, Sponsored Messages) are both
+  **unavailable for the Instagram Messaging API**, and promotional cold outreach
+  is not among the approved Message Tags. Meta business verification for this
+  project was also already denied. The only route left is driving a logged-in
+  browser, which breaches ToS and risks the account the business runs on — the
+  exact risk the no-login architecture exists to avoid. So the work went into
+  making each send **two taps** instead of a minute of copying and hunting.
 - Batch headers (`━━ NEW BATCH · THREADS ━━`) precede the first new lead of each run so the owner can see where today's batch starts.
 
 ## Gotchas / Known Issues

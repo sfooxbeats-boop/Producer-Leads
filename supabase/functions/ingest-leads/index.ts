@@ -173,6 +173,28 @@ type Verdict = { verdict: string; why: string; dm: string }
 const GEMINI_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent'
 
+// Pull the JSON array out of whatever the model actually returned.
+//
+// `responseMimeType: 'application/json'` is honoured almost always, but not
+// quite: the response sometimes arrives wrapped in a ```json fence or with a
+// line of prose in front. A bare JSON.parse throws on those, and because the
+// request is identical every retry, it threw on all 4 attempts and the whole
+// batch was lost. Salvaging the array costs nothing and recovers those runs.
+function parseModelJson(raw: string): any[] | null {
+  if (!raw) return null
+  const tryParse = (s: string): any[] | null => {
+    try {
+      const v = JSON.parse(s)
+      return Array.isArray(v) ? v : null
+    } catch { return null }
+  }
+  return tryParse(raw.trim())
+    // strip a markdown code fence, with or without a language tag
+    ?? tryParse(raw.replace(/^[\s\S]*?```(?:json)?\s*/i, '').replace(/```[\s\S]*$/, '').trim())
+    // last resort: take the outermost [ ... ] in the text
+    ?? tryParse(raw.slice(raw.indexOf('['), raw.lastIndexOf(']') + 1))
+}
+
 async function analyzeBatch(texts: string[]): Promise<Verdict[]> {
   const payload = texts.map((t, i) => ({ i, text: t.slice(0, 900) }))
 
@@ -204,7 +226,16 @@ async function analyzeBatch(texts: string[]): Promise<Verdict[]> {
         continue
       }
       const j = await res.json()
-      const arr = JSON.parse(j.candidates?.[0]?.content?.parts?.[0]?.text)
+      const cand = j.candidates?.[0]
+      // A truncated response is not a transient fault — the same request will
+      // truncate again every time. Say so in the log instead of burning retries
+      // on it silently.
+      if (cand?.finishReason && cand.finishReason !== 'STOP') {
+        console.error('Gemini finishReason', cand.finishReason, 'batch of', texts.length)
+      }
+      const arr = parseModelJson(cand?.content?.parts?.[0]?.text ?? '')
+      if (!arr) throw new Error('could not parse model JSON')
+
       // Re-align on the index the model echoed back, so one dropped item cannot
       // shift every following verdict onto the wrong post.
       return texts.map((_, i) => {
@@ -215,9 +246,34 @@ async function analyzeBatch(texts: string[]): Promise<Verdict[]> {
       })
     } catch (e) {
       console.error('Gemini error:', String(e).slice(0, 200))
-      await new Promise(r => setTimeout(r, 3000))
+      if (attempt < MAX_ATTEMPTS - 1) {
+        // Back off on this path too. It used to wait a flat 3s, which is not
+        // enough to clear a real rate limit.
+        await new Promise(r => setTimeout(r, 2000 * Math.pow(2, attempt)))
+      }
     }
   }
+
+  // Every attempt on the whole batch failed. Before giving up, retry the posts
+  // ONE AT A TIME.
+  //
+  // This is what stopped 82 leads arriving with no DM. A batch call returns one
+  // verdict list for all of its posts, so a single failure used to mark every
+  // post in the batch UNREVIEWED with an empty dm — which is why the daily
+  // counts came in near-multiples of the batch size (28, 20, 12, 10). One post
+  // per call is a much smaller prompt and a much smaller response, so it
+  // usually succeeds where the batch did not, and anything that still fails
+  // costs one lead instead of a whole batch.
+  if (texts.length > 1) {
+    console.error(`batch of ${texts.length} failed; retrying individually`)
+    const out: Verdict[] = []
+    for (const t of texts) {
+      out.push((await analyzeBatch([t]))[0])
+      await new Promise(r => setTimeout(r, 1500))
+    }
+    return out
+  }
+
   // Never drop leads silently: flag them so a human still gets to look.
   return texts.map(() => ({ verdict: 'UNREVIEWED', why: 'analysis failed', dm: '' }))
 }
@@ -233,6 +289,57 @@ const LABELS: Record<string, string> = {
 
 const PLATFORM_ICON: Record<string, string> = { threads: '🧵', instagram: '📸', reddit: '🟠' }
 const PLATFORM_LABEL: Record<string, string> = { threads: 'Threads', instagram: 'Instagram', reddit: 'Reddit' }
+
+// Build the tap-to-send keyboard.
+//
+// WHY THIS IS NOT AUTOMATIC SENDING. There is no sanctioned way to cold-DM
+// someone on Threads or Instagram:
+//   * Threads has no messaging API at all.
+//   * Instagram's Messaging API can only send inside a 24h window that opens
+//     when the USER messages us first. One-Time Notifications and Sponsored
+//     Messages, the two documented ways to message outside that window, are
+//     both unavailable for the Instagram Messaging API, and promotional cold
+//     outreach is not one of the approved Message Tags. Meta business
+//     verification for this project was also already denied (2026-05-31).
+// The only remaining route is driving a logged-in browser session, which is a
+// ToS breach and risks the account the business runs on — the exact risk this
+// whole no-login architecture was built to avoid.
+//
+// So instead of sending, we make sending take one tap each:
+//   1. `copy_text` puts the whole Gemini-written DM on the clipboard.
+//   2. `ig.me/m/<user>` is Meta's own documented deep link and opens the DM
+//      THREAD directly, not the profile page, so there is no hunting for the
+//      message button.
+//   3. Reddit goes further: its compose URL takes the message as a parameter,
+//      so the DM arrives already typed and only needs sending.
+function buildButtons(lead: any, icon: string): any[][] {
+  const rows: any[][] = []
+  const isReddit = lead.platform === 'reddit'
+
+  if (lead.dm) {
+    // Telegram caps copy_text at 256 characters. DMs are capped at 40 words by
+    // the prompt, so this only ever trims a pathological one.
+    rows.push([{ text: '📋 Copy DM', copy_text: { text: lead.dm.slice(0, 256) } }])
+  }
+
+  const reach = isReddit
+    ? {
+        text: '💬 Open DM (pre-filled)',
+        url: `https://www.reddit.com/message/compose/?to=${encodeURIComponent(lead.username)}`
+           + `&subject=${encodeURIComponent('your post')}`
+           + `&message=${encodeURIComponent((lead.dm ?? '').slice(0, 800))}`,
+      }
+    : {
+        // ig.me opens the conversation; instagram_url only opens the profile.
+        text: '💬 Open DM',
+        url: lead.username
+          ? `https://ig.me/m/${encodeURIComponent(lead.username)}`
+          : lead.instagram_url,
+      }
+
+  rows.push([reach, { text: `${icon} View Post`, url: lead.post_url }])
+  return rows
+}
 
 async function sendTelegram(lead: any): Promise<{ ok: boolean; error?: string }> {
   const icon = PLATFORM_ICON[lead.platform] ?? '🌐'
@@ -262,14 +369,7 @@ async function sendTelegram(lead: any): Promise<{ ok: boolean; error?: string }>
       chat_id: CHAT_ID,
       text: lines.join('\n'),
       parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [[
-          lead.platform === 'reddit'
-            ? { text: '💬 Reply on Reddit', url: `https://www.reddit.com/user/${lead.username}` }
-            : { text: '📸 DM on Instagram', url: lead.instagram_url },
-          { text: `${icon} View Post`, url: lead.post_url },
-        ]],
-      },
+      reply_markup: { inline_keyboard: buildButtons(lead, icon) },
     }),
   })
 
@@ -375,7 +475,12 @@ serve(async (req) => {
   // near 9 calls/minute even alone, leaving headroom under Gemini's 15/minute
   // free-tier limit for the local scraper and Apify to land close together,
   // or for manual testing against the same key while a run is in flight.
-  const BATCH = 10
+  // 5, not 10. A smaller batch means a shorter response, which is less likely
+  // to be truncated or malformed in the first place, and when one does fail the
+  // individual-retry fallback in analyzeBatch has 5 posts to re-run instead of
+  // 10. The 6.5s spacing below sets the request rate, so halving the batch does
+  // not push us closer to Gemini's 15/minute free-tier ceiling.
+  const BATCH = 5
   for (let i = 0; i < candidates.length; i += BATCH) {
     const slice = candidates.slice(i, i + BATCH)
     const verdicts = await analyzeBatch(slice.map(l => l.post_text))
