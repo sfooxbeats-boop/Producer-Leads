@@ -721,6 +721,53 @@ npx expo export --platform web && cp privacy.html dist/privacy.html
   making each send **two taps** instead of a minute of copying and hunting.
 - Batch headers (`━━ NEW BATCH · THREADS ━━`) precede the first new lead of each run so the owner can see where today's batch starts.
 
+### Instagram connector — replies only (added 2026-12-15)
+
+Setup walkthrough: [INSTAGRAM-SETUP.md](INSTAGRAM-SETUP.md). Deploys
+`tunde-alao/instagram-mcp` (MIT, audited) to Vercel as a Claude connector, so
+Claude can read the sfooxbeats DM inbox, **reply** inside the 24h window,
+publish posts and read insights.
+
+**Two things were researched wrong before being got right — don't repeat either.**
+
+1. **App Review / Business Verification are NOT needed.** Meta's App Review page
+   says an app *"only for a business I own or manage"* gets **Standard Access**,
+   review **"Not required"** — for both the Facebook Login and Instagram Login
+   routes. None of Meta's three relevant pages mentions Business Verification at
+   all. **The `INSTAGRAM_DM_SETUP.md` shipped inside the ig-mcp repo claims DM
+   features need Advanced Access and will fail in Development mode. It is out of
+   date — believe Meta's docs, not that file.** (The 2026-05-31 business
+   verification denial was for the old Threads API plan and does not block this.)
+
+2. **The silent toggle.** Meta: *"In order to manage Instagram messages via API,
+   Instagram professional accounts will need to enable the connected tools
+   toggle under message controls settings."* Path:
+   **Instagram Settings → Messages and story replies → Message controls →
+   Connected Tools → Allow Access to Messages.** It fails with **no error**, and
+   is the likely true cause of the generic `#2 Service temporarily unavailable`
+   that the repo's author misattributed to Advanced Access. **Check this first
+   when DM calls fail and profile/insights calls succeed.**
+
+**What has NOT changed — cold DMs remain impossible.** Meta, verbatim:
+*"Only after an Instagram user has sent your app user's Instagram professional
+account a message can your app send a message to the Instagram user."* Access
+level governs *whose accounts the app may serve*, not *who may be messaged*.
+Two independent structural confirmations:
+- `send_dm` takes an **IGSID**, not a username — there is no way to obtain one
+  for someone who never messaged you.
+- Message Tags, One-Time Notifications and Sponsored Messages are all
+  undocumented/unavailable for Instagram.
+
+So the connector is a **closer, not an opener**: sfoox still sends the first DM
+by hand from Telegram (one tap), and Claude handles the conversation after they
+reply. Email (`b2b-leads`) remains the only channel where contacting someone
+who has not made contact first is both possible and legal.
+
+**Not relevant, though it gets raised:** WhatsApp Cloud API *does* allow
+business-initiated messages — but only pre-approved templates, only to users who
+opted in, billed per conversation. Different product, different rules; it does
+not transfer to Instagram, and we hold no phone numbers for these leads.
+
 ## Gotchas / Known Issues
 
 1. **Directory name has a space** ("Producer Leads"). `npx create-expo-app .` fails on it.
