@@ -765,9 +765,9 @@ who has not made contact first is both possible and legal.
 
 **Account wiring, confirmed 2026-12-16.** App `producer-leads-inbox`
 (`1383558557087498`) -> Facebook Page **Sfoox Beats** (`321458251710604`) ->
-Instagram account `17841401257298725`, username **`sfoox_beats`**. Note the
-underscore -- if the intended account is `sfooxbeats` then the Page is linked to
-the wrong one and the connector would read the wrong inbox. Unresolved.
+Instagram account `17841401257298725`, username **`sfoox_beats`**. The
+underscore is correct and owner-confirmed -- `sfooxbeats` is the Google/email
+identity, `sfoox_beats` is the Instagram handle. Don't "correct" it.
 
 **The Graph API Explorer issues long-lived (~60 day) user tokens now**, not
 1-hour ones, so the `fb_exchange_token` step in most guides is obsolete. Take

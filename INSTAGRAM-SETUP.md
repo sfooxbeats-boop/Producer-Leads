@@ -147,13 +147,11 @@ Neither is written down here, because this file is in a public repo.
 Paste both straight into Vercel's environment variables. Do not paste them into
 a chat window, and do not commit them.
 
-### Open question: is `sfoox_beats` the right account?
+### The Instagram handle is `sfoox_beats`, with an underscore
 
-The Page is linked to the Instagram handle **`sfoox_beats`** (with an
-underscore), not `sfooxbeats`. If those are two different accounts then this
-connector is wired to the wrong inbox, and the Telegram DM buttons -- which use
-`ig.me/m/<username>` -- point at the other one. Worth confirming before relying
-on it.
+Confirmed by the owner 2026-12-16. It is the correct and only account -- not a
+typo for `sfooxbeats`, which is the Google/email identity used elsewhere in this
+project. Don't "fix" it.
 
 ### Not yet verified
 
@@ -182,12 +180,13 @@ That value is `MCP_SECRET`.
 
 ---
 
-## Step 5 — Put the code on your GitHub
+## Step 5 -- Put the code on your GitHub
 
-1. Go to **github.com/tunde-alao/instagram-mcp**
-2. Click **Fork** (top right) → **Create fork**.
+1. Sign in at **github.com** (account: `sfooxbeats-boop`).
+2. Go to **github.com/tunde-alao/instagram-mcp**
+3. Click **Fork** (top right) -> **Create fork**.
 
-That's it — it's now at `github.com/sfooxbeats-boop/instagram-mcp`.
+It is then at `github.com/sfooxbeats-boop/instagram-mcp`.
 
 **The code was audited before you deploy it** (2026-12-15): MIT licensed, the
 only host it ever contacts is `graph.facebook.com`, no `eval`/`exec`/
@@ -195,7 +194,14 @@ only host it ever contacts is `graph.facebook.com`, no `eval`/`exec`/
 `hmac.compare_digest` (constant-time) and refuses every request if `MCP_SECRET`
 is unset. It is safe to deploy. Don't change the code.
 
----
+**Why fork rather than upload the files directly?** Vercel can deploy from
+uploaded files with no Git repo at all, and the Vercel connector in Claude is
+authenticated and can do it. It was deliberately not used: that route means
+re-transmitting ~78 KB of Python (35 KB of `instagram_mcp_server.py` alone)
+rather than copying exact bytes, and a silent transcription error in audited
+security code is a worse outcome than one sign-in. Forking deploys the exact
+reviewed commit. If a future situation really needs the no-Git route, upload
+from a local clone and then diff the deployed files back against it.
 
 ## Step 6 — Deploy on Vercel
 
