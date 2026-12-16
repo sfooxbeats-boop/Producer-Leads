@@ -763,6 +763,22 @@ by hand from Telegram (one tap), and Claude handles the conversation after they
 reply. Email (`b2b-leads`) remains the only channel where contacting someone
 who has not made contact first is both possible and legal.
 
+**Account wiring, confirmed 2026-12-16.** App `producer-leads-inbox`
+(`1383558557087498`) -> Facebook Page **Sfoox Beats** (`321458251710604`) ->
+Instagram account `17841401257298725`, username **`sfoox_beats`**. Note the
+underscore -- if the intended account is `sfooxbeats` then the Page is linked to
+the wrong one and the connector would read the wrong inbox. Unresolved.
+
+**The Graph API Explorer issues long-lived (~60 day) user tokens now**, not
+1-hour ones, so the `fb_exchange_token` step in most guides is obsolete. Take
+the Page token straight from `GET me/accounts?fields=name,id,access_token`; being
+derived from a long-lived user token, it does not expire.
+
+**Trust the debugger's Granular Scopes table, not its Scopes line.** The flat
+list says what was *requested*; the granular table says which Page and which
+Instagram account each scope was actually granted on. Only the latter proves the
+token can reach the right inbox.
+
 **Not relevant, though it gets raised:** WhatsApp Cloud API *does* allow
 business-initiated messages — but only pre-approved templates, only to users who
 opted in, billed per conversation. Different product, different rules; it does

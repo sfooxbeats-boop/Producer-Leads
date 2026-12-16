@@ -98,84 +98,76 @@ Leave the app in **Development mode**. That is correct and sufficient here.
 
 ---
 
-## Step 3 — Access token  ← **YOU ARE HERE**
+## Step 3 -- Access token  (done 2026-12-16)
 
-Three sub-steps: a short-lived token, then a long-lived one, then the Page token.
-The Page token is the one you actually deploy.
+Done in the browser. What the account actually looks like:
 
-### 3a. Short-lived user token
+| | |
+|---|---|
+| Facebook Page | **Sfoox Beats** -- id `321458251710604` |
+| Instagram account | id `17841401257298725`, username **`sfoox_beats`** |
+| `FACEBOOK_APP_ID` | `1383558557087498` |
+| `INSTAGRAM_BUSINESS_ACCOUNT_ID` | `17841401257298725` (optional in the repo) |
 
-**Set up for you on 2026-12-16** in the Graph API Explorer
-(developers.facebook.com/tools/explorer/1383558557087498) -- app selected, all
-eight permissions ticked:
+All eight permissions were granted and the token debugger's **Granular Scopes**
+table confirms they bound to the right objects -- `pages_show_list` and
+`pages_read_engagement` to the Page, the five `instagram_*` ones to the
+Instagram account. That table is the real proof; the flat "Scopes" line above it
+only says a scope was requested, not what it was granted *on*.
+
+**The 1-hour-token advice is out of date.** The Graph API Explorer now issues a
+**long-lived user token (~60 days) directly** -- the debugger read
+`Expires: in about 2 months` on a token 38 seconds old. So there is no
+`fb_exchange_token` step and no Access Token Tool "Extend" button to hunt for
+(that button no longer exists on that page either). Go straight from the
+Explorer's token to the Page token.
+
+**Getting the Page token** -- in the Explorer, run:
 
 ```
-pages_show_list          instagram_basic
-pages_read_engagement    instagram_content_publish
-business_management      instagram_manage_comments
-                         instagram_manage_insights
-                         instagram_manage_messages
+GET me/accounts?fields=name,id,access_token
 ```
 
-**What you have to do:** Meta's consent dialog opens in its own popup window,
-which Claude cannot reach -- and an app-permission grant is yours to approve in
-any case. In that popup: continue as yourself, choose the **sfooxbeats**
-Instagram account and the Facebook Page it is linked to, and allow all the
-permissions it lists. The token then appears in the Explorer's **Access Token**
-box. It expires in about an hour -- that is fine, it is only a stepping stone.
+The `access_token` in that response is the Page access token and is what
+`INSTAGRAM_ACCESS_TOKEN` must be set to. Because it is derived from a long-lived
+user token it does **not** expire. A Page token derived from a *short-lived*
+user token expires with it -- that is the mistake to avoid.
 
-**The gotcha that cost the most time here.** The `pages_*` permissions were
-**absent from the Explorer's permission list entirely** -- it ran straight from
-`paid_marketing_messages` to `private_computation_access`. They only appear once
-the app has the **Facebook Login for Business** product added
-(Add Product -> Facebook Login for Business -> Set up). Without `pages_show_list`
-there is no way to reach `/me/accounts`, and therefore no Page token, and
-therefore nothing to deploy. If a future app seems to be missing Pages
-permissions, this is why.
+### The two secrets, and where to get them
 
-Two smaller notes:
+Neither is written down here, because this file is in a public repo.
 
-- The permission picker **does not filter as you type** -- typing jumps the list
-  to the first match instead. The list is also virtualised and not in a stable
-  order, so scrolling for a name is unreliable; type it.
-- Adding Facebook Login for Business raises a banner asking to switch
-  `public_profile` to advanced access. That is about the login dialog, not the
-  Explorer, and is not needed for this.
+- **`INSTAGRAM_ACCESS_TOKEN`** -- the Page token from the call above. Copy it
+  from the Explorer's response pane.
+- **`FACEBOOK_APP_SECRET`** -- App settings -> Basic -> App Secret -> Show
+  (needs your Facebook password). It is also the half after the `|` in the App
+  Token shown at developers.facebook.com/tools/accesstoken, which does not need
+  a password.
 
-### 3a-blocker. Is the Instagram account linked to a Facebook Page?
+Paste both straight into Vercel's environment variables. Do not paste them into
+a chat window, and do not commit them.
 
-This is still unconfirmed and the whole Page-token route depends on it. The
-consent popup answers it: if it offers you a Page to select, you are fine. If it
-offers none -- or if `/me/accounts` in step 3c comes back as an empty `data: []`
--- then sfooxbeats is not linked to a Facebook Page, and you need to link one
-first (Instagram app -> Settings -> Account type and tools -> connect a Facebook
-Page, creating a free Page if there isn't one). There is no way around this: the
-Page token *is* the credential this connector runs on.
+### Open question: is `sfoox_beats` the right account?
 
-### 3b. Exchange it for a long-lived token (60 days)
+The Page is linked to the Instagram handle **`sfoox_beats`** (with an
+underscore), not `sfooxbeats`. If those are two different accounts then this
+connector is wired to the wrong inbox, and the Telegram DM buttons -- which use
+`ig.me/m/<username>` -- point at the other one. Worth confirming before relying
+on it.
 
-Paste your three values into this, then run it:
+### Not yet verified
 
-```powershell
-$appId="PASTE_APP_ID"; $appSecret="PASTE_APP_SECRET"; $short="PASTE_SHORT_TOKEN"; (Invoke-RestMethod "https://graph.facebook.com/v22.0/oauth/access_token?grant_type=fb_exchange_token&client_id=$appId&client_secret=$appSecret&fb_exchange_token=$short").access_token
+Whether a DM call actually succeeds. The highest-value check is:
+
+```
+GET me/conversations?platform=instagram
 ```
 
-### 3c. Get the Page token — this is the one you deploy
-
-Paste the long-lived token from 3b:
-
-```powershell
-$long="PASTE_LONG_TOKEN"; (Invoke-RestMethod "https://graph.facebook.com/v22.0/me/accounts?access_token=$long").data | Select-Object name, id, access_token | Format-List
-```
-
-That prints your Page(s). The `access_token` of the Page your Instagram is
-linked to is your **`INSTAGRAM_ACCESS_TOKEN`**.
-
-**Why this one:** Page tokens derived from a long-lived user token don't expire,
-so you won't be re-doing this every 60 days. Instagram DMs are delivered through
-the linked Page, which is why it's a Page token and not a user token.
-
----
+run in the Explorer with the **Page token** selected in the *User or Page*
+dropdown. If that returns a list (even an empty one) the
+[Connected Tools toggle](#step-1--turn-on-the-instagram-toggle) is correctly on
+and messaging works. If it returns **`#2 Service temporarily unavailable`**,
+that toggle is the first thing to re-check -- not App Review.
 
 ## Step 4 — Your own secret
 
