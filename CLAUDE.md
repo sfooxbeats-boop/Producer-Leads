@@ -820,6 +820,22 @@ not transfer to Instagram, and we hold no phone numbers for these leads.
     the name, then click the row.
 25. **Reloading the Graph API Explorer clears the ticked permissions.** Select
     the app first, then tick; otherwise the app switch wipes them.
+26. **`tunde-alao/instagram-mcp` ships broken -- restore `vercel.json`.**
+    Upstream commit `031b055` deleted it, so Vercel serves `api/index.py` only
+    at `/api/index` while `http_app.py` authorises on `/<MCP_SECRET>/mcp`. Every
+    real request dies at Vercel's router. Our fork has the author's original
+    file back: `{"rewrites":[{"source":"/(.*)","destination":"/api/index"}]}`.
+27. **Two different 404s, and only one is a problem.** `The page could not be
+    found` + `NOT_FOUND` + a region id is **Vercel's router** -- the function
+    never ran. A plain `Not Found` with nothing else is **the app** rejecting
+    the path, which is correct behaviour when `MCP_SECRET` is unset.
+28. **Vercel enables its login wall (`ssoProtection`) on new projects by
+    default**, which silently defeats any MCP connector -- Claude fetches
+    server-side with no Vercel session and receives a sign-in page. Don't
+    disable it wholesale: `deploymentType: "prod_deployment_urls_and_all_previews"`
+    leaves the production domain open for the connector while keeping preview
+    and per-deployment URLs behind the wall. Verified on 2026-12-16 by curling
+    both.
 
 ## Open-source alternatives (investigated 2026-09-03)
 

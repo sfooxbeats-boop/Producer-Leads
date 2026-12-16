@@ -234,6 +234,39 @@ That is the design -- `MCP_SECRET` is embedded *in the path*, checked with
 is the authentication. Which is also why the URL is a password: anyone holding
 it controls the Instagram account.
 
+### The upstream repo ships broken -- `vercel.json` had been deleted
+
+Found and fixed 2026-12-16. Upstream commit `031b055` ("Delete vercel.json")
+removed the only routing config, and **every deployment of that repo is broken
+as a result**, including the author's own documented URL shape.
+
+Why it matters: with no `vercel.json`, Vercel serves `api/index.py` only at
+`/api/index`. But `http_app.py` authorises on the *exact* path
+`/<MCP_SECRET>/mcp`, so a real request hits Vercel's router first and comes back
+as Vercel's `NOT_FOUND` page -- the Python function never runs.
+
+The fork now carries the author's original file again, recovered from
+`031b055^`, at `ig-mcp/vercel.json`:
+
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+}
+```
+
+**How to tell the two 404s apart** -- this is the whole diagnosis in one line:
+
+| What you get | Meaning |
+|---|---|
+| `The page could not be found` + `NOT_FOUND` + a region id | **Vercel's router.** The function never ran -- routing is broken. |
+| plain `Not Found`, nothing else | **The app.** It ran and rejected the path. Routing is fine. |
+
+After the fix every path returns the plain `Not Found`, because `MCP_SECRET` is
+unset and `_is_authorized()` refuses everything -- the service fails closed, so
+it was never exposed while unconfigured.
+
+
 ### The three remaining environment variables
 
 Project -> Settings -> Environment Variables:
@@ -243,6 +276,10 @@ Project -> Settings -> Environment Variables:
 | `INSTAGRAM_ACCESS_TOKEN` | the Page token from step 3 |
 | `FACEBOOK_APP_SECRET` | App settings -> Basic -> Show |
 | `MCP_SECRET` | from step 4 |
+
+Mark the token and the app secret **Sensitive** when adding them. Vercel then
+refuses to display them again in the dashboard or the API; the running function
+can still read them. There is no reason for them to ever be readable back.
 
 Then **Redeploy** -- environment variables are only read at request time here,
 but a redeploy is the reliable way to be sure they are picked up.
