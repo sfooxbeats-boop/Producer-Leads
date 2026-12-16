@@ -203,34 +203,57 @@ security code is a worse outcome than one sign-in. Forking deploys the exact
 reviewed commit. If a future situation really needs the no-Git route, upload
 from a local clone and then diff the deployed files back against it.
 
-## Step 6 — Deploy on Vercel
+## Step 6 -- Deploy on Vercel  (project created 2026-12-16)
 
-1. Go to **vercel.com/new**
-2. Import your fork `sfooxbeats-boop/instagram-mcp`
-3. **Set Root Directory to `ig-mcp`** — expand "Root Directory" and pick it.
-   Deploy fails without this.
-4. Add these four **Environment Variables**:
+Already done via the Vercel connector -- no need to use vercel.com/new:
 
-   | Name | Value |
-   |---|---|
-   | `INSTAGRAM_ACCESS_TOKEN` | the Page token from 3c |
-   | `FACEBOOK_APP_ID` | from step 2 |
-   | `FACEBOOK_APP_SECRET` | from step 2 |
-   | `MCP_SECRET` | from step 4 |
+| | |
+|---|---|
+| Project | **instagram-mcp** -- `prj_3Z5FA5HAnL9DUHdfxuGEtA7qbtbv` |
+| Team | `team_U9SxQHM4CLGnkqzmSnMHXbOl` (Sfoox Beats) |
+| Git source | `sfooxbeats-boop/instagram-mcp`, branch `main` |
+| **Root Directory** | **`ig-mcp`** -- set at creation. The build fails without it. |
+| Production host | **`instagram-mcp-swart.vercel.app`** (also `instagram-mcp-sfoox-beats-projects.vercel.app`) |
+| First build | commit `f995ab2`, READY in 12s, 2026-12-16 |
+| `FACEBOOK_APP_ID` | already set (not a secret) |
 
-   (`INSTAGRAM_BUSINESS_ACCOUNT_ID` is optional — skip it.)
+### Vercel Authentication must be turned OFF
 
-5. **Deploy.**
+`create_project` returned `ssoProtection: { enabled: true }` -- Vercel turns its
+login wall on by default for this team. **That silently breaks the connector**:
+Claude fetches the URL from its own servers with no Vercel session, so it would
+receive a sign-in page rather than the MCP endpoint, and the failure looks like
+a broken connector rather than a protection setting.
+
+Turn it off at **Project -> Settings -> Deployment Protection -> Vercel
+Authentication -> Disabled**.
+
+What that trades: the deployment becomes reachable by anyone who knows the URL.
+That is the design -- `MCP_SECRET` is embedded *in the path*, checked with
+`hmac.compare_digest`, and every request without it gets a 404. The secret URL
+is the authentication. Which is also why the URL is a password: anyone holding
+it controls the Instagram account.
+
+### The three remaining environment variables
+
+Project -> Settings -> Environment Variables:
+
+| Name | Value |
+|---|---|
+| `INSTAGRAM_ACCESS_TOKEN` | the Page token from step 3 |
+| `FACEBOOK_APP_SECRET` | App settings -> Basic -> Show |
+| `MCP_SECRET` | from step 4 |
+
+Then **Redeploy** -- environment variables are only read at request time here,
+but a redeploy is the reliable way to be sure they are picked up.
 
 Your connector URL is:
 
 ```
-https://<your-project>.vercel.app/<MCP_SECRET>/mcp
+https://instagram-mcp-swart.vercel.app/<MCP_SECRET>/mcp
 ```
 
 Treat that whole URL like a password.
-
----
 
 ## Step 7 — Add it to Claude
 
