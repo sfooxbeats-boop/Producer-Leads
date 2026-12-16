@@ -792,6 +792,18 @@ not transfer to Instagram, and we hold no phone numbers for these leads.
 20. **`old.reddit.com` returns 200 for a block.** Anonymous requests get a "Welcome to Reddit / Log in or sign up" page with a **200** status and ~339 KB of body, so a status-code check reads it as success. Check for actual result markup, not the status. See the [Reddit section](#-fixed-2026-12-04--rewritten-onto-the-official-reddit-api).
 21. **Reddit API calls go to `oauth.reddit.com`, not `www.reddit.com`.** The token request is the one exception (`www.reddit.com/api/v1/access_token`). Using `www` for API calls returns 403 — the same 403 that looks like a block.
 22. **Reddit's bearer header is lowercase.** `Authorization: bearer <token>`, per Reddit's own examples, not `Bearer`.
+23. **No `pages_*` permissions in the Graph API Explorer?** Add the **Facebook
+    Login for Business** product to the app. Until you do, the permission list
+    jumps from `paid_marketing_messages` straight to `private_computation_access`
+    with no `pages_show_list` in between -- and without that there is no
+    `/me/accounts`, so no Page token, so nothing to deploy. Cost real time on
+    2026-12-16.
+24. **The Explorer's permission picker does not filter as you type** -- typing
+    scrolls the list to the first match. The list is virtualised and its order is
+    not stable between page loads, so hunting by scrolling is unreliable. Type
+    the name, then click the row.
+25. **Reloading the Graph API Explorer clears the ticked permissions.** Select
+    the app first, then tick; otherwise the app switch wipes them.
 
 ## Open-source alternatives (investigated 2026-09-03)
 

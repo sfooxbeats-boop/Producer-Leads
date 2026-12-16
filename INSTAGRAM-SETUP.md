@@ -52,7 +52,36 @@ Do not skip 3. Nothing about DMs works without it.
 
 ---
 
-## Step 2 — Facebook developer app
+## Step 2 — Facebook developer app ✅ DONE 2026-12-15
+
+The app already exists — skip to Step 3.
+
+| | |
+|---|---|
+| App name | **producer-leads-inbox** |
+| **App ID** (`FACEBOOK_APP_ID`) | **1383558557087498** |
+| App type | Business · **Development mode** · no business portfolio |
+| Instagram product | added, configured via **API setup with Facebook login** |
+
+Three things learned doing it, so they don't cost time again:
+
+- **Meta rejects "ig" in app names** as a trademark term (also FB, Face, Book,
+  Insta, Gram, Rift). That's why it's `producer-leads-inbox`.
+- **Instagram → "API setup with Facebook login"**, NOT "Unified login". Meta
+  flags Facebook login as *legacy*, but it is the one this repo needs — it uses
+  a Page token against `graph.facebook.com`. Unified/Instagram login issues a
+  different token for `graph.instagram.com` and will silently not work here.
+- **The old "Producer Leads" app (ID 1844958776415693) is not reusable** — it is
+  locked to the Threads API use case and still shows the unfinished Business
+  verification / App Review checklist from the May denial. Leave it alone.
+
+Still needed from this app: the **App Secret**, at
+**App settings → Basic → App Secret → Show**.
+
+<details>
+<summary>Original instructions (for reference)</summary>
+
+### Step 2 — Facebook developer app
 
 1. Go to **developers.facebook.com** → sign up as a developer (free).
 2. **My Apps → Create App**.
@@ -65,32 +94,63 @@ Do not skip 3. Nothing about DMs works without it.
 
 Leave the app in **Development mode**. That is correct and sufficient here.
 
+</details>
+
 ---
 
-## Step 3 — Access token
+## Step 3 — Access token  ← **YOU ARE HERE**
 
 Three sub-steps: a short-lived token, then a long-lived one, then the Page token.
 The Page token is the one you actually deploy.
 
 ### 3a. Short-lived user token
 
-1. Go to **developers.facebook.com/tools/explorer** (Graph API Explorer).
-2. Top right: select **your app**.
-3. Click **Generate Access Token** and grant these permissions:
+**Set up for you on 2026-12-16** in the Graph API Explorer
+(developers.facebook.com/tools/explorer/1383558557087498) -- app selected, all
+eight permissions ticked:
 
-   ```
-   pages_show_list
-   pages_read_engagement
-   business_management
-   instagram_basic
-   instagram_manage_insights
-   instagram_content_publish
-   instagram_manage_comments
-   instagram_manage_messages
-   ```
+```
+pages_show_list          instagram_basic
+pages_read_engagement    instagram_content_publish
+business_management      instagram_manage_comments
+                         instagram_manage_insights
+                         instagram_manage_messages
+```
 
-4. Copy the token it gives you. It expires in about an hour — that's fine, it's
-   only a stepping stone.
+**What you have to do:** Meta's consent dialog opens in its own popup window,
+which Claude cannot reach -- and an app-permission grant is yours to approve in
+any case. In that popup: continue as yourself, choose the **sfooxbeats**
+Instagram account and the Facebook Page it is linked to, and allow all the
+permissions it lists. The token then appears in the Explorer's **Access Token**
+box. It expires in about an hour -- that is fine, it is only a stepping stone.
+
+**The gotcha that cost the most time here.** The `pages_*` permissions were
+**absent from the Explorer's permission list entirely** -- it ran straight from
+`paid_marketing_messages` to `private_computation_access`. They only appear once
+the app has the **Facebook Login for Business** product added
+(Add Product -> Facebook Login for Business -> Set up). Without `pages_show_list`
+there is no way to reach `/me/accounts`, and therefore no Page token, and
+therefore nothing to deploy. If a future app seems to be missing Pages
+permissions, this is why.
+
+Two smaller notes:
+
+- The permission picker **does not filter as you type** -- typing jumps the list
+  to the first match instead. The list is also virtualised and not in a stable
+  order, so scrolling for a name is unreliable; type it.
+- Adding Facebook Login for Business raises a banner asking to switch
+  `public_profile` to advanced access. That is about the login dialog, not the
+  Explorer, and is not needed for this.
+
+### 3a-blocker. Is the Instagram account linked to a Facebook Page?
+
+This is still unconfirmed and the whole Page-token route depends on it. The
+consent popup answers it: if it offers you a Page to select, you are fine. If it
+offers none -- or if `/me/accounts` in step 3c comes back as an empty `data: []`
+-- then sfooxbeats is not linked to a Facebook Page, and you need to link one
+first (Instagram app -> Settings -> Account type and tools -> connect a Facebook
+Page, creating a free Page if there isn't one). There is no way around this: the
+Page token *is* the credential this connector runs on.
 
 ### 3b. Exchange it for a long-lived token (60 days)
 
