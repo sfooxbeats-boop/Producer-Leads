@@ -836,6 +836,17 @@ not transfer to Instagram, and we hold no phone numbers for these leads.
     leaves the production domain open for the connector while keeping preview
     and per-deployment URLs behind the wall. Verified on 2026-12-16 by curling
     both.
+29. **The Vercel MCP connector cannot delete an environment variable** -- it has
+    `create_project_env` and `edit_project_env` only. To retire a value, set it
+    to an empty string; Vercel accepts that, and for `MCP_SECRET` an empty value
+    makes `_is_authorized()` refuse every request, so the service fails closed.
+30. **An MCP deployment can be proven working without real credentials.** The
+    `initialize` handshake never calls the upstream API, so placeholder values
+    are enough to confirm routing, auth, dependency install, ASGI boot and the
+    protocol itself. Done 2026-12-22: 200 OK and all 10 tools listed. Worth
+    doing before handing over, because it separates "the deployment is broken"
+    from "the credentials are wrong" -- two failures that otherwise look
+    identical.
 
 ## Open-source alternatives (investigated 2026-09-03)
 

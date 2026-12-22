@@ -292,6 +292,60 @@ https://instagram-mcp-swart.vercel.app/<MCP_SECRET>/mcp
 
 Treat that whole URL like a password.
 
+### The deployment is proven working -- only the values are missing
+
+Verified end-to-end on 2026-12-22, **without using any real credential**. The
+three variables were set to throwaway placeholders, a deployment was made, and
+the MCP endpoint was called directly:
+
+```bash
+curl -s -X POST "https://instagram-mcp-swart.vercel.app/<MCP_SECRET>/mcp" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}'
+```
+
+It answered **HTTP 200** with a valid JSON-RPC result naming
+`instagram-mcp-server` v1.0.0, and `tools/list` returned **all 10 tools**:
+`get_profile_info`, `get_media_posts`, `get_media_insights`, `publish_media`,
+`get_account_pages`, `get_account_insights`, `validate_access_token`,
+`get_conversations`, `get_conversation_messages`, `send_dm`.
+
+**Why this is worth having done.** It separates two failures that otherwise look
+identical. The routing, the secret check, the Python dependency install, the
+ASGI boot and the MCP protocol handshake are now all known-good. So if anything
+goes wrong after the real values go in, the cause is the values -- the token,
+the app secret, or the Connected Tools toggle -- and not the deployment. The
+placeholders were blanked again immediately afterwards and the test URL
+re-checked: it returns 404.
+
+The MCP handshake never touches Instagram, which is what makes this test
+possible with fake credentials. Note that `config.py` marks
+`instagram_access_token`, `facebook_app_id` and `facebook_app_secret` as
+**required**, so the app will not boot at all with any of them absent -- that is
+why placeholders were needed rather than simply setting `MCP_SECRET` alone.
+
+### The three variables already exist, blanked -- fill them in, don't create them
+
+All three are present on the project with empty values and a `SET ME` comment.
+An empty `MCP_SECRET` means `_is_authorized()` refuses every request, so the
+service is safely inert until it is filled in.
+
+Edit each one in **Project -> Settings -> Environment Variables**:
+
+| Name | Value |
+|---|---|
+| `INSTAGRAM_ACCESS_TOKEN` | the Page token from step 3 |
+| `FACEBOOK_APP_SECRET` | App settings -> Basic -> Show |
+| `MCP_SECRET` | `python -c "import secrets; print(secrets.token_hex(32))"` |
+
+**Blanking is the only way to retire a value here** -- the Vercel MCP connector
+exposes `create_project_env` and `edit_project_env` but **no delete**. Setting
+the value to an empty string is accepted and is what makes the server fail
+closed.
+
+Then **Redeploy**.
+
 ## Step 7 — Add it to Claude
 
 **Settings → Connectors → Add custom connector.** Name it `Instagram`, paste the
