@@ -412,7 +412,15 @@ async function advanceTaskCursor(): Promise<string> {
     if (!cur.ok) return 'read failed: ' + cur.status
     const input = await cur.json()
 
-    const q: string[] = Array.isArray(input.searchQueries) ? input.searchQueries : []
+    // Migrate the old seller/podcast searches once, retaining other task queries.
+    const retired = new Set(['type beat', 'beats for sale', 'podcast audio editing'])
+    const q: string[] = Array.isArray(input.searchQueries) ? [...input.searchQueries] : []
+    if (q.some(term => retired.has(term))) {
+      const buyers = ['looking for beats', 'need beats', 'mix my vocals', 'master my song',
+        'need drum kits', 'looking for loops', 'need loop packs', 'looking for sound kits',
+        'need sample packs', 'need midi packs', 'looking for one shots']
+      q.splice(0, q.length, ...new Set([...q.filter(term => !retired.has(term)), ...buyers]))
+    }
     if (q.length > 1) input.searchQueries = [...q.slice(1), q[0]]
 
     // postedAfter tracks the FRESHNESS WINDOW, not the polling interval. Setting it to

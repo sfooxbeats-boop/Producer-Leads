@@ -28,7 +28,7 @@ Owner: sfooxbeats (sfooxbeats@gmail.com) — **complete beginner** in app develo
 | Layer | Tool | Notes |
 |-------|------|-------|
 | Lead scraping (cloud) | **Apify** (Actor `automation-lab/threads-scraper`) | 2x/day, pay-per-event, capped by free tier |
-| Lead scraping (local) | **local-scraper/** (Scrapling + real Chrome) | Threads 3x/day + Reddit 2x/day, on owner's PC via Task Scheduler, $0 |
+| Lead scraping (local) | **local-scraper/** (Threads via Scrapling and Chrome, Reddit via OAuth) | Threads 3x/day + Reddit 2x/day, on owner's PC via Task Scheduler, $0 |
 | Lead ingestion | **Supabase Edge Function** (`ingest-leads`) | Filters by age, dedupes, reads intent via Gemini, fires Telegram |
 | Notifications | **Telegram Bot** (@ProducerLeadsbot) | Inline keyboard buttons for Instagram + post URL |
 | Frontend | Expo (React Native) SDK 54 + Expo Router 6 | Dashboard reads leads from Supabase |
@@ -95,9 +95,7 @@ REDDIT_CLIENT_ID       # free "script" app from reddit.com/prefs/apps
 REDDIT_CLIENT_SECRET   # app-only OAuth; the account PASSWORD is never used
 ```
 
-**Supabase personal access tokens expire roughly every 90 days.** When
-`functions deploy` returns `401 Unauthorized`, that is the cause — generate a
-fresh one at supabase.com/dashboard/account/tokens.
+Use a signed-in Supabase CLI for deployment. Check account access on a 401. Keep tokens out of chat and git.
 
 ## Database Schema (Supabase)
 
@@ -115,7 +113,7 @@ CREATE TABLE leads (
   instagram_url TEXT NOT NULL,
   email TEXT,                            -- extracted from post text or bio
   match_tag TEXT,
-  verdict TEXT,                          -- BUYER | PRODUCER | IRRELEVANT | UNREVIEWED
+  verdict TEXT,                          -- BUYER | PROMOTER | IRRELEVANT | UNREVIEWED
   why TEXT,                              -- short reason from the model
   dm TEXT,                               -- ready-to-send opener, empty for non-leads
   posted_at TIMESTAMPTZ,
@@ -203,33 +201,11 @@ History: daily runs on `top` sort cost $0.17 and projected $5.27/month, already 
 Switching to `recent` tripled it to $0.50/run because the run returned 108 posts instead
 of 30. That is what forced the per-run cap.
 
-## Current keywords (Threads)
+## Current search configuration
 
-Task input also sets `searchSort: "recent"`. **This matters more than the keywords.**
-The actor defaults to `top`, which returns the same relevance-ranked popular posts
-every single day; dedup then correctly skips them and almost nothing new arrives.
-That bug ran unnoticed from May to September 2026 and held delivery to 1–6 leads/day.
+The local Threads scraper uses 15 phrases and Reddit uses 17 subreddit/search pairs. Read KEYWORDS in local-scraper/scrape_threads.py and SUBREDDIT_KEYWORDS in local-scraper/scrape_reddit.py for the exact lists. Both cover beats, production, mixing, mastering, drum kits, loops, sound kits, samples, one-shots and MIDI. Check scraper.log for actual yield. New phrases are experimental.
 
-Current 5 queries, all verified to return results:
-`looking for beats`, `need beats`, `type beat`, `beats for sale`, `podcast audio editing`
-
-`type beat` is kept deliberately. It is promoter-heavy, and those promoters are the
-website's customers.
-
-Roughly half of any candidate keyword set returns nothing — Threads' public search finds
-no results for longer phrases. These were dropped on 2026-09-03 after returning zero on
-every run: `producer needed`, `need a mix`, `mix my song`, `mastering engineer`,
-`sell my beats`, `need a rapper`, `open verse`, and every phrase of the form
-"need a music producer" / "no one buys my beats".
-
-Verify coverage after any change:
-
-```bash
-curl -s "https://api.apify.com/v2/datasets/<DATASET_ID>/items?clean=true&format=json&fields=searchQuery" \
-  -H "Authorization: Bearer $APIFY_TOKEN" | grep -o '"searchQuery": "[^"]*"' | sort | uniq -c | sort -rn
-```
-
-To change keywords: `PUT /v2/actor-tasks/G02OeSRH3YEldRKrm/input`.
+After deployment, advanceTaskCursor upgrades the old Apify task input on its next successful Threads dataset callback if it still contains type beat, beats for sale or podcast audio editing. It replaces those searches with buyer queries, keeps other queries and rotates one place per callback. The following run uses the updated input. Check the task in Apify before assuming migration succeeded. Keep recent sort, the seven-day cutoff, two daily runs and the $0.055 cap. Local submissions do not update Apify.
 
 ## Local scraper (second lead source, added 2026-09-04)
 
@@ -264,13 +240,6 @@ across ~4 back-to-back runs during testing with zero blocking or CAPTCHAs.
 array (Apify sends `{resource: {defaultDatasetId}}` and the function fetches
 the dataset separately; this script skips that and posts the array directly —
 `ingest-leads` already supports both shapes).
-
-**Current keywords** (9, in `scrape_threads.py`): `need beats`,
-`looking for beats`, `type beat`, `beats for sale`, `podcast audio editing`,
-`need a producer`, `i need beats`, `send me beats`, `podcast editor needed`.
-A longer list was tried and mostly returned zero — see the comment in the
-script for the dead list. Threads' own search seems to want short, literal
-phrases; don't re-add without testing first.
 
 **Real yield, measured 2026-09-04:** a first run against an empty history
 found 54 unique posts → 24 leads. A second run 35 minutes later against the
@@ -491,32 +460,6 @@ the same conclusion already reached for
 so Gemini's DM is already in the box and sending is one tap plus a human
 decision. That is the automation ceiling on this platform.
 
-**Signal-to-noise:** Reddit's search is fuzzy/semantic, not literal like
-Threads'. A search for "need beats" in r/WeAreTheMusicMakers surfaced real
-leads ("I need a producer") alongside unrelated discussion ("When
-sidechaining Kick and Bass, is there a need to EQ..."). No extra filtering
-needed — the same Gemini BUYER/PRODUCER/IRRELEVANT pass already used for
-Threads handles it; verified 11 of 12 candidates correctly classified in one
-test run.
-
-**Current subreddit/keyword pairs** (8, in `scrape_reddit.py`) — **all beats,
-revised 2026-12-04**:
-`makinghiphop` × (`looking for producer`, `need beats`, `looking for beats`,
-`buy beats`), `trapproduction` × `need beats`, `Beatmakers` × (`need beats`,
-`selling beats`), `WeAreTheMusicMakers` × `looking for beats`.
-
-Four pairs were **removed**: `makinghiphop` × `need a mix`,
-`WeAreTheMusicMakers` × `need mixing`, `podcasting` × `need editor`, and
-`mixingmastering` × `need help mixing`. When the Gemini filter was narrowed to
-[beats only](#beats-only-narrowed-2026-11-14) on 2026-11-14 nobody updated this
-list, so half of every Reddit run was spending requests and Gemini calls to
-produce leads the filter was guaranteed to classify `IRRELEVANT`. All four
-remaining subreddits are ones that returned real results before the 403s, so
-they are known to exist and carry this kind of post.
-
-`Beatmakers` × `selling beats` is there to find `PRODUCER` verdicts — people
-trying to sell their own beats, which is loopgem.com's audience.
-
 **Instagram itself was tested and ruled out** as a fourth source: hashtag
 pages (`/explore/tags/...`) — the only way to discover posts by topic rather
 than a known username — redirect straight to Instagram's login wall (302 →
@@ -605,61 +548,7 @@ pack, sound kits, and never send me website leads."*
   drum kit is a promoter; someone *looking for* one is a buyer. Same words,
   opposite verdicts — the prompt says so explicitly.
 - **Still excluded:** presets, plugins, courses, cover art, features, singers,
-  video editing, podcast/spoken-word editing, studio time. Podcast editing was
-  deliberately left out because the owner didn't list it. `podcast audio
-  editing` is still in the Apify keyword list, so those runs now produce leads
-  the filter rejects -- worth swapping for a kit or mixing keyword.
-
-The `BEATS ONLY` section below is **superseded** and kept for history.
-
-**Anyone promoting their own beats is a `PRODUCER`, not a reject.** A #typebeat post is
-someone trying to sell beats, which is exactly who the website serves. Only people who
-*compete* with sfoox (mixing engineers, podcast editors advertising for work) are ruled
-out. The DM branches on this: BUYER gets offered the service they asked for, PRODUCER
-gets asked about their sales and is never offered beats.
-
-The prompt's core instruction is **direction**: is the poster asking to *receive*
-something (buyer) or offering to *give* something (promoter)? "post your links" and
-"send me your beats" are buyers even though they read like offers.
-
-### BEATS ONLY (narrowed 2026-11-14)
-
-`BUYER` used to cover anyone wanting beats **or** mixing **or** mastering **or**
-podcast/audio editing. It is now beats only. Someone asking for loops, sample
-packs, drum kits, one-shots, MIDI, presets, a course, mixing, mastering, podcast
-or audio editing, cover art, a feature or studio time is now `IRRELEVANT` — even
-though they are genuinely asking to receive something, which is why the prompt
-lists the exclusions explicitly rather than relying on the model to infer them.
-The system prompt also opens with a blunt "BEATS ONLY" paragraph, because the
-model otherwise drifts back to offering the other services sfoox can do.
-
-Expect delivered BUYER volume to fall. That is the point — the previous filter
-was delivering podcast-editing and mixing enquiries that nobody was following up.
-
-DM rules baked into the prompt: lowercase, must open with "saw", and must never claim
-an action that has not happened ("sent you", "just listened"). An earlier draft
-hallucinated "sent some samples to your email", which is why that ban is explicit.
-
-**Length and question count differ by verdict** (changed 2026-09-06):
-
-| Verdict | Length | Questions |
-|---|---|---|
-| BUYER | under 28 words | exactly one, about the thing they asked for |
-| PRODUCER | under 40 words | **two** — one about the track, one about sales |
-
-The second PRODUCER question is the point of the whole message. The DM exists to open
-a conversation that leads to loopgem.com (courses and 1-on-1 coaching on selling beats),
-so asking only "how is that beat moving online?" wastes the contact — the prompt now
-calls a music-only DM a *failed* DM and requires the money question:
-
-> saw your escape track. how is that dark trap beat moving online? and the sales side,
-> are you getting paid for your work yet or not?
-
-That example is in the prompt verbatim, with an instruction to vary the wording while
-keeping the two-part shape.
-
-`analyzeBatch()` re-aligns results on the `i` index the model echoes back, so a
-dropped item cannot shift every later verdict onto the wrong post.
+  video editing, podcast/spoken-word editing, studio time.
 
 ### UNREVIEWED leads arriving with no DM — fixed 2026-12-04
 
@@ -705,15 +594,15 @@ so in the function logs instead of looking like a transient fault.
 npx expo start --clear
 
 # Deploy Edge Function changes
-SUPABASE_ACCESS_TOKEN=sbp_xxx npx supabase functions deploy ingest-leads \
+npx supabase functions deploy ingest-leads \
   --project-ref hylrkrfmxsnocauibqnt --no-verify-jwt
 
 # Update a Supabase secret
-SUPABASE_ACCESS_TOKEN=sbp_xxx npx supabase secrets set KEY=value \
+npx supabase secrets set KEY=value \
   --project-ref hylrkrfmxsnocauibqnt
 
 # Run SQL against the linked Supabase project
-SUPABASE_ACCESS_TOKEN=sbp_xxx npx supabase db query --linked "SELECT ..."
+npx supabase db query --linked "SELECT ..."
 
 # Trigger Apify task manually
 curl -X POST "https://api.apify.com/v2/actor-tasks/G02OeSRH3YEldRKrm/runs" \
@@ -955,55 +844,6 @@ break if Threads changes its markup — accepted as worthwhile for the free
 extra lead volume. Confirmed with `real_chrome=True` pointed at the actual
 installed Chrome; Playwright's own bundled Chromium failed to launch in
 testing (`spawn UNKNOWN`) for reasons unrelated to Scrapling.
-
-## Current Status (as of 2026-09-03)
-
-Ran unattended from 2026-05-31 to 2026-09-03: ~95 scheduled runs, zero failures,
-$1.53 of the $5 monthly Apify credit used. It also under-delivered that whole time
-(1–6 leads/day) because of the `searchSort` default, which nobody caught until the
-September audit.
-
-### ✅ Working
-- Apify Threads scraper every 12h (06:00 / 18:00 Africa/Casablanca), `searchSort: recent`
-- Gemini intent analysis replacing keyword matching, free tier, $0
-- Two lead streams in one Telegram chat: 💰 BUYER and 🎹 WEBSITE LEAD
-- Spend mathematically capped under the $5 free tier (see above)
-- Per-post DM written from that post's actual context, tap-to-copy in Telegram
-- 7-day freshness window, `post_id` dedup, per-username dedup inside the window
-- Batch header before the first lead of each run
-- Retry when Apify fires its webhook before the dataset is committed
-- `maxTotalChargeUsd: 0.5` per run; runs cost $0.17–0.50
-
-### 📊 Honest volume expectation
-Roughly **5–15 leads/day**, not the 50–80 estimated in May. Threads does not have
-that many people asking for beats daily. Measured on a 108-post scrape: 2 posts
-inside 48h, 6 inside 7 days. Raising the number means adding sources, not tuning
-filters. Instagram is the obvious next source and is already built (see below).
-
-### 🪦 Deprecated / Removed
-- ❌ Threads official API — replaced by Apify scraping
-- ❌ Meta business verification / App Review — denied, abandoned
-- ❌ `isMusicLead` keyword filter — replaced by Gemini, delivered junk leads
-- ❌ Template-based DM generator — replaced by Gemini, could not read context
-- ❌ Self-hosted open-source scrapers — investigated and rejected, see above
-
-### 🔑 Waiting on the owner
-- **Reddit API credentials.** `scrape_reddit.py` is rewritten and ready but
-  inert until `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` are in `.env` — free
-  `script` app at reddit.com/prefs/apps, then
-  `venv\Scripts\python.exe scrape_reddit.py --check`. Reddit has contributed
-  zero leads since 2026-11-14.
-- **Google Maps API key** for `b2b-leads` (`GOOGLE_MAPS_API_KEY`). The free OSM
-  source has the wrong geography — 14 of 300 contactable businesses were in
-  UK/US/AU. See [b2b-leads/README.md](b2b-leads/README.md).
-
-### ⏳ Future / Optional
-- Re-enable the Instagram task (`2AQ1GZEJweccCbL8O`) and its webhook/schedule.
-  Built and working, disabled per owner request on 2026-05-31.
-- Feed reply threads to Gemini as well, not just the root post. Some actors expose
-  reply trees; costs more per run.
-- Surface `verdict` as a dashboard filter so BUYER and PRODUCER LEAD split there too.
-- Add a "mark as contacted" toggle per lead.
 
 ## Dev Mode (Auth Bypass)
 

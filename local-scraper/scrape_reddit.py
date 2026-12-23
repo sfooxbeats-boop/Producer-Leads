@@ -91,13 +91,7 @@ PAUSE_BETWEEN_CALLS = 1.0
 
 # (subreddit, search phrase).
 #
-# BEATS ONLY as of 2026-12-04. The four mixing/mastering/podcast-editing pairs
-# that used to be here were removed: the Gemini filter was narrowed to beats on
-# 2026-11-14, so every lead they produced was classified IRRELEVANT by design.
-# They were spending requests and Gemini calls to manufacture rejects.
-#
-# All four subreddits below are ones the old scraper returned real results from
-# before the 403s, so they are known to exist and to carry this kind of post.
+# Search for buyers across the services and packs accepted by ingest-leads.
 SUBREDDIT_KEYWORDS = [
     ("makinghiphop", "looking for producer"),
     ("makinghiphop", "need beats"),
@@ -105,7 +99,16 @@ SUBREDDIT_KEYWORDS = [
     ("makinghiphop", "buy beats"),
     ("trapproduction", "need beats"),
     ("Beatmakers", "need beats"),
-    ("Beatmakers", "selling beats"),       # finds PRODUCERs -- the loopgem audience
+    ("mixingmastering", "looking for mixing engineer"),
+    ("mixingmastering", "looking for mastering engineer"),
+    ("makinghiphop", "need a mix"),
+    ("trapproduction", "looking for drum kits"),
+    ("Beatmakers", "custom drum kit"),
+    ("makinghiphop", "looking for loop packs"),
+    ("trapproduction", "looking for sound kits"),
+    ("makinghiphop", "buy sample packs"),
+    ("trapproduction", "looking for midi packs"),
+    ("Beatmakers", "looking for one shots"),
     ("WeAreTheMusicMakers", "looking for beats"),
 ]
 

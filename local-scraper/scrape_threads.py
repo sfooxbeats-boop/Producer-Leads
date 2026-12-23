@@ -43,7 +43,7 @@ from scrapling.fetchers import StealthyFetcher
 CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 INGEST_URL = "https://hylrkrfmxsnocauibqnt.supabase.co/functions/v1/ingest-leads?platform=threads"
 
-# Wider than Apify's 5 — this channel has no per-post cost, so cast a broad
+# Wider than Apify — this channel has no per-post cost, so cast a broad
 # net and let the Edge Function's Gemini pass and freshness/dedup filters do
 # the sorting. Includes phrases Apify's actor returned zero results for;
 # worth re-testing here since this hits Threads' page directly rather than
@@ -51,13 +51,19 @@ INGEST_URL = "https://hylrkrfmxsnocauibqnt.supabase.co/functions/v1/ingest-leads
 KEYWORDS = [
     "need beats",
     "looking for beats",
-    "type beat",
-    "beats for sale",
-    "podcast audio editing",
+    "mix my vocals",
+    "master my song",
+    "need drum kits",
+    "looking for loops",
+    "custom drum kit",
+    "need sample packs",
+    "looking for sound kits",
+    "need midi packs",
+    "looking for one shots",
     "need a producer",
     "i need beats",
     "send me beats",
-    "podcast editor needed",
+    "need loop packs",
 ]
 # Tried and dropped 2026-09-04 — each returned 0 results on Threads' own search,
 # same behaviour Apify's actor saw with similarly-phrased queries. Threads'
