@@ -169,7 +169,7 @@ frequency breaks the guarantee — recompute before touching them.
 
 Two mechanisms keep real spend below the cap:
 
-1. **`postedAfter` set to the freshness window** — `advanceTaskCursor()` rewrites it to
+1. **`postedAfter` set to the freshness window** — `advanceTaskCursor()` attempts to rewrite it to
    `now - FRESHNESS_DAYS` after every run, so the actor stops scrolling once it reaches
    posts older than a week instead of dragging in years of history at $0.005 each. One
    run without it extracted 96 posts, of which 102 of the 108 items were over a week old.
@@ -180,7 +180,7 @@ Two mechanisms keep real spend below the cap:
    results are not in date order, so the actor meets an old post early and concludes
    there is nothing newer. `post_id` dedup already prevents repeats — `postedAfter` only
    has to exclude genuinely stale posts.
-2. **Keyword rotation** — the same function rotates `searchQueries` by one each run.
+2. **Keyword rotation** — the same function attempts to rotate `searchQueries` by one each run.
    `maxTotalChargeUsd` aborts a run part-way through the list, so without rotation the
    last queries would never execute.
 
@@ -198,13 +198,13 @@ of 30. That is what forced the per-run cap.
 
 Supabase ingest-leads version 23 is active. The Threads endpoint returned HTTP 200 for an empty batch. Reddit is retired at the owner's request. The Windows task is disabled including logon, and the deployed endpoint returns HTTP 410 before Gemini, database writes or Telegram. No Reddit credentials are needed. Keep older rows and the archived script.
 
-Apify rejected its previous APIFY_API_TOKEN with HTTP 401. Verify task input and dataset access after replacing the secret. A successful empty webhook check alone does not establish Apify access.
+Supabase APIFY_API_TOKEN was replaced with the task-scoped Producer Leads - Threads sync token. Apify lists expiry at 2027-03-24 00:00 UTC. Supabase successfully read the task, run history and a real dataset item. Keep the approved scope. The token has task read, write and list runs but no separate Actor permission. Attempts to save the task via API returned HTTP 404 (Actor not found or access denied). Automatic keyword rotation and postedAfter refresh are blocked. The seven-day filter within ingest-leads is independent and still applies.
 
 ## Current search configuration
 
 The local Threads scraper uses 15 phrases in KEYWORDS in local-scraper/scrape_threads.py. They cover beats, production, mixing, mastering, drum kits, loops, sound kits, samples, one-shots and MIDI. Check scraper.log for actual yield. New phrases are experimental.
 
-After deployment, advanceTaskCursor upgrades the old Apify task input on its next successful Threads dataset callback if it still contains type beat, beats for sale or podcast audio editing. It replaces those searches with buyer queries, keeps other queries and rotates one place per callback. The following run uses the updated input. Check the task in Apify before assuming migration succeeded. Keep recent sort, the seven-day cutoff, two daily runs and the $0.055 cap. Local submissions do not update Apify.
+The Apify console saved 11 buyer searches and postedAfter 2026-12-16T23:04:51.460Z. Verified by API readback with recent sort and $0.055 cap per run. The query order is fixed while task updates are blocked. The first searches may consume the run budget. Local Threads searches use all 15 phrases independently of Apify.
 
 ## Local scraper (second lead source, added 2026-09-04)
 
