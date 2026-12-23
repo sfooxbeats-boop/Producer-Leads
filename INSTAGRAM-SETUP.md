@@ -325,26 +325,84 @@ possible with fake credentials. Note that `config.py` marks
 **required**, so the app will not boot at all with any of them absent -- that is
 why placeholders were needed rather than simply setting `MCP_SECRET` alone.
 
-### The three variables already exist, blanked -- fill them in, don't create them
+### Only TWO values are still missing, and both already exist -- edit, don't create
 
-All three are present on the project with empty values and a `SET ME` comment.
-An empty `MCP_SECRET` means `_is_authorized()` refuses every request, so the
-service is safely inert until it is filled in.
+Reduced from three to two on 2026-12-23 after reading the source properly.
 
-Edit each one in **Project -> Settings -> Environment Variables**:
+**`FACEBOOK_APP_SECRET` is already filled in with a placeholder, on purpose.**
+`settings.facebook_app_secret` is **never read anywhere in the codebase** -- a
+grep over the whole of `src/` finds exactly one reference to it, the line in
+`config.py` that declares it. There is no `hmac`, no `sha256`, no
+`appsecret_proof`. It is a required pydantic field and nothing else, so the app
+refuses to boot without *some* value but never looks at it. It now holds
+`unused-by-this-app-see-CLAUDE-md-gotcha-31`. **Do not go and fetch the real
+one** -- that step cost a trip into App settings and a password re-entry for no
+functional gain.
 
-| Name | Value |
-|---|---|
-| `INSTAGRAM_ACCESS_TOKEN` | the Page token from step 3 |
-| `FACEBOOK_APP_SECRET` | App settings -> Basic -> Show |
-| `MCP_SECRET` | `python -c "import secrets; print(secrets.token_hex(32))"` |
+**`INSTAGRAM_BUSINESS_ACCOUNT_ID` is now set** to `17841401257298725`. It is a
+public id, not a secret. It is not optional in practice: without it
+`get_profile_info`, `get_media_posts`, `publish_media` and
+`get_account_insights` all fail with *"Instagram business account ID not
+configured"* -- four of the ten tools.
+
+So, in **Project -> Settings -> Environment Variables**, edit these two:
+
+| Name | Value | Where it comes from |
+|---|---|---|
+| `INSTAGRAM_ACCESS_TOKEN` | the **Page** token from step 3 | Graph API Explorer, `GET me/accounts?fields=name,id,access_token` |
+| `MCP_SECRET` | `python -c "import secrets; print(secrets.token_hex(32))"` | you generate it; never reuse one from a chat window |
+
+Then **Redeploy**.
 
 **Blanking is the only way to retire a value here** -- the Vercel MCP connector
 exposes `create_project_env` and `edit_project_env` but **no delete**. Setting
 the value to an empty string is accepted and is what makes the server fail
 closed.
 
-Then **Redeploy**.
+### Verify it with one command instead of guessing
+
+`verify-instagram-connector.py` in the Producer Leads repo tests the whole
+chain and names the specific cause of any failure:
+
+```
+python verify-instagram-connector.py <YOUR_MCP_SECRET>
+```
+
+It needs no installed packages, talks only to your own Vercel deployment, and
+never writes the secret anywhere. It checks, in order: the MCP handshake, all
+ten tool names, `validate_access_token`, `get_profile_info`, `get_media_posts`
+and `get_conversations` -- and for each failure prints what happened and what to
+do, including telling apart Vercel's router 404 from the app's own 404, and
+recognising the Connected Tools toggle by its signature (steps 3 and 4 pass, 5
+refuses).
+
+**The trap it was built to avoid, found by running it:** this server answers a
+*failed* Instagram call with a perfectly **successful** MCP response whose text
+happens to contain `{"success": false, ...}`. It does **not** set `isError`. The
+first version of the script checked only the MCP layer and cheerfully reported
+`PASS` on a completely dead token. Any test you write against this server must
+unwrap that inner envelope, and for `validate_access_token` must check
+`data.valid` specifically -- that call "succeeds" even when the token is
+garbage.
+
+### State as of 2026-12-23
+
+Verified live by temporarily setting a throwaway `MCP_SECRET`, deploying, and
+running the script, then blanking it again and confirming the endpoint went
+back to 404:
+
+| | |
+|---|---|
+| Routing, MCP handshake, `serverInfo` | **working** |
+| All 10 tools exposed | **working** |
+| `INSTAGRAM_BUSINESS_ACCOUNT_ID` | **set and taking effect** |
+| Wrong/blank secret | **404, fails closed** |
+| Every remaining failure | traced to the blank `INSTAGRAM_ACCESS_TOKEN`, nothing else |
+
+That last row is the useful one: there is now no unknown left in the
+deployment. Paste the token, redeploy, and the only thing that can still be
+wrong is the token itself or the Instagram toggle -- and the script tells you
+which.
 
 ## Step 7 — Add it to Claude
 
