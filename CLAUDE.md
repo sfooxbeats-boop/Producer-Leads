@@ -8,10 +8,13 @@ This file gives Claude (or any developer) the context needed to work on this cod
 
 The architecture changed on 2026-05-31 — Meta business verification was denied, so the app no longer uses the official Threads API. Instead it uses **Apify** to scrape public posts, sends them through a **Supabase Edge Function** which filters and dedupes, then forwards qualifying leads to a **Telegram bot** with quick-action buttons (DM on Instagram, View Post). The Expo web/mobile dashboard still exists as a backup view but Telegram is the primary interface now.
 
-Two audience types are targeted:
-1. **Artists looking for BEATS** — narrowed on 2026-11-14 from "beats/mixing/mastering"
-   to beats only. See [Intent analysis](#intent-analysis-gemini).
-2. **Producers selling or struggling to sell beats** — anyone posting their own beats, including #typebeat promo. The owner's website helps producers grow beat sales, so a promoter is a customer, not a reject.
+**One audience, as of 2026-12-23: people who need something sfoox sells.** That is
+**beats, mixing, mastering, and custom drum kits / loop packs / sound kits.** See
+[Intent analysis](#intent-analysis-gemini).
+
+Producers selling their own beats ("website leads") were a second audience until
+2026-12-23, when the owner stopped them: *"never send me website leads."* They are
+still classified but no longer saved or sent.
 
 A **third, separate** system was added on 2026-11-14 for B2B outreach to music
 businesses (studios, labels, production companies) for custom beat work — see
@@ -576,11 +579,38 @@ returns `{ verdict, why, dm }`.
 
 | Verdict | Meaning | Telegram? |
 |---|---|---|
-| `BUYER` | Wants to *receive* **beats, and only beats** | 💰 yes |
-| `PRODUCER` | Makes beats and is trying to sell them — the website's audience | 🎹 yes |
-| `IRRELEVANT` | Competitors touting the same services, job adverts, general chat | no |
+| `BUYER` | Wants to *receive* **beats, mixing, mastering, or a drum kit / loop pack / sound kit** | 💰 yes |
+| `PROMOTER` / `PRODUCER` | Selling their own beats or services | **no** (stopped 2026-12-23) |
+| `IRRELEVANT` | Wants something sfoox doesn't sell; competitors; job adverts; chat | no |
 | `UNREVIEWED` | Gemini failed after retries | ⚠️ yes, flagged |
-| `STRUGGLING_PRODUCER` | Legacy, folded into `PRODUCER` on 2026-09-03 | 🎹 yes (old rows) |
+| `STRUGGLING_PRODUCER` | Legacy, folded into `PRODUCER` on 2026-09-03 | no |
+
+### WIDENED, and website leads dropped (2026-12-23)
+
+The owner reset the target on 2026-12-23: *"send me clients that need beats, and
+mixing and mastering services, also clients that need custom drum kits, loop
+pack, sound kits, and never send me website leads."*
+
+- **`BUYER` widened** from beats only to beats **+ mixing + mastering + drum
+  kits / loop packs / sample packs / sound kits / one-shots / MIDI packs**.
+  Mixing and mastering had been excluded on 2026-11-14; kits had always been
+  excluded. Both are now in.
+- **The DM now offers the exact thing asked for.** Someone wanting a mix gets
+  offered a mix, not beats. The prompt calls offering the wrong service a
+  failed DM.
+- **Website leads stopped.** `KEEP` is now `['BUYER', 'UNREVIEWED']`. Promoters
+  are still classified (so the change is reversible and old rows keep their
+  meaning) but get no DM, aren't saved, and aren't sent.
+- **The direction test matters more now that kits are in.** Someone *selling* a
+  drum kit is a promoter; someone *looking for* one is a buyer. Same words,
+  opposite verdicts — the prompt says so explicitly.
+- **Still excluded:** presets, plugins, courses, cover art, features, singers,
+  video editing, podcast/spoken-word editing, studio time. Podcast editing was
+  deliberately left out because the owner didn't list it. `podcast audio
+  editing` is still in the Apify keyword list, so those runs now produce leads
+  the filter rejects -- worth swapping for a kit or mixing keyword.
+
+The `BEATS ONLY` section below is **superseded** and kept for history.
 
 **Anyone promoting their own beats is a `PRODUCER`, not a reject.** A #typebeat post is
 someone trying to sell beats, which is exactly who the website serves. Only people who
