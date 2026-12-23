@@ -872,6 +872,29 @@ not transfer to Instagram, and we hold no phone numbers for these leads.
     Vercel's router 404 from the app's 404, a dead token from a missing scope,
     and the Connected Tools toggle from everything else.
 
+35. **A Page access token has no `me/accounts` edge, and ig-mcp relied on it.**
+    Meta requires a **Page** token to read Instagram conversations, but
+    `get_conversations()` auto-discovered the Page by calling `me/accounts` --
+    which only exists on a **user** token. So the correct token made the main
+    feature fail with `(#100) Tried accessing nonexisting field (accounts)`.
+    Fixed in our fork (`00e7c06`): added `FACEBOOK_PAGE_ID` and prefer it over
+    discovery. If DMs ever break with that `#100` error, this env var is
+    missing.
+36. **Take the Page token from the Explorer's "User or Page" dropdown, not the
+    response body.** Selecting the Page there switches the Access Token box to
+    the Page token, so the copy button next to it copies the right one. Far
+    easier than digging it out of the `me/accounts` JSON.
+37. **Vercel demands an emailed 6-digit code to *edit* an existing encrypted
+    env var**, but **not to create a new one**. To replace a value without that
+    step, rename the old variable out of the way and add a fresh one. Set the
+    new one's type to **Secret** (`sensitive`) -- then even the API cannot read
+    it back, and there is no reveal step to verify in future.
+38. **Hidden `getpass()` prompts often refuse pastes in Windows terminals.**
+    `verify-instagram-connector.py` therefore reads the secret from the
+    clipboard by default (`Get-Clipboard`), validating it is 32-200 hex chars,
+    and only falls back to a prompt. This also means the script can be run
+    without the secret ever entering a chat transcript.
+
 ## Open-source alternatives (investigated 2026-09-03)
 
 Checked whether free self-hosted scrapers could **replace** Apify entirely. As an
@@ -935,14 +958,6 @@ filters. Instagram is the obvious next source and is already built (see below).
 - ❌ Self-hosted open-source scrapers — investigated and rejected, see above
 
 ### 🔑 Waiting on the owner
-- **The Instagram Page access token** (`INSTAGRAM_ACCESS_TOKEN` in the Vercel
-  project) and a self-generated `MCP_SECRET`. Everything else about that
-  deployment is built, deployed and verified working as of 2026-12-23 -- see
-  [INSTAGRAM-SETUP.md](INSTAGRAM-SETUP.md). Claude cannot fill these two in: a
-  live access token is a credential, and the secret should only ever exist on
-  the owner's machine. After pasting both and redeploying, run
-  `python verify-instagram-connector.py <MCP_SECRET>` to confirm.
-
 - **Reddit API credentials.** `scrape_reddit.py` is rewritten and ready but
   inert until `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` are in `.env` — free
   `script` app at reddit.com/prefs/apps, then

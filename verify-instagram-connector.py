@@ -198,11 +198,53 @@ def call_tool(url, name, args, req_id):
     return (text.strip().replace("\n", " ") or "ok")[:90], None, None
 
 
+def secret_from_clipboard():
+    """Read the Windows clipboard. Returns the text, or None.
+
+    Why this exists: many Windows terminals silently refuse a paste into a
+    hidden getpass() prompt, which leaves you unable to enter the secret at
+    all. Reading the clipboard sidesteps the prompt entirely.
+    """
+    try:
+        import subprocess
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+            capture_output=True, text=True, timeout=15,
+        )
+        return (out.stdout or "").strip() or None
+    except Exception:
+        return None
+
+
+def looks_like_secret(s):
+    return bool(s) and 32 <= len(s) <= 200 and all(
+        c in "0123456789abcdefABCDEF" for c in s
+    )
+
+
 def main():
-    secret = sys.argv[1] if len(sys.argv) > 1 else None
+    secret = sys.argv[1].strip() if len(sys.argv) > 1 else None
+
     if not secret:
-        print("Paste your MCP_SECRET (it will not be shown as you type).")
-        secret = getpass.getpass("MCP_SECRET: ").strip()
+        clip = secret_from_clipboard()
+        if looks_like_secret(clip):
+            secret = clip
+            print(f"{DIM}Using the secret on your clipboard "
+                  f"({len(clip)} hex characters). Not shown, not saved.{RESET}")
+        else:
+            if clip is not None:
+                print(f"{YELLOW}The clipboard does not hold a secret{RESET} "
+                      f"(expected 64 hex characters, found "
+                      f"{len(clip) if clip else 0}).")
+            print("Copy your MCP_SECRET to the clipboard and run this again,")
+            print("or pass it directly:  python verify-instagram-connector.py <secret>")
+            print("\nTo put it back on the clipboard, in PowerShell:")
+            print('  Set-Clipboard "<your 64-character secret>"')
+            try:
+                secret = getpass.getpass("\nOr type it here (hidden): ").strip()
+            except Exception:
+                secret = None
+
     if not secret:
         print(f"{RED}No secret given. Nothing to test.{RESET}")
         return 2

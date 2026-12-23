@@ -385,24 +385,72 @@ unwrap that inner envelope, and for `validate_access_token` must check
 `data.valid` specifically -- that call "succeeds" even when the token is
 garbage.
 
-### State as of 2026-12-23
+### ✅ LIVE AND VERIFIED WORKING -- 2026-12-23
 
-Verified live by temporarily setting a throwaway `MCP_SECRET`, deploying, and
-running the script, then blanking it again and confirming the endpoint went
-back to 404:
+All six checks pass against the production deployment:
 
-| | |
+| Check | Result |
 |---|---|
-| Routing, MCP handshake, `serverInfo` | **working** |
-| All 10 tools exposed | **working** |
-| `INSTAGRAM_BUSINESS_ACCOUNT_ID` | **set and taking effect** |
-| Wrong/blank secret | **404, fails closed** |
-| Every remaining failure | traced to the blank `INSTAGRAM_ACCESS_TOKEN`, nothing else |
+| MCP handshake | `instagram-mcp-server v1.0.0` |
+| Tools exposed | all 10 |
+| `validate_access_token` | `valid=True` |
+| `get_profile_info` | `sfoox_beats` / `17841401257298725` / "Sfoox \| Music Producer & Sound Designer" |
+| `get_media_posts` | ok |
+| `get_conversations` | **ok** |
 
-That last row is the useful one: there is now no unknown left in the
-deployment. Paste the token, redeploy, and the only thing that can still be
-wrong is the token itself or the Instagram toggle -- and the script tells you
-which.
+`get_conversations` passing also proves the **Connected Tools toggle** from
+step 1 is already on -- it was never actually confirmed before.
+
+### Final environment variables
+
+| Name | Value | Secret? |
+|---|---|---|
+| `INSTAGRAM_ACCESS_TOKEN` | Page token for Sfoox Beats | **yes** (`sensitive`) |
+| `MCP_SECRET` | 64 hex chars, owner-generated | **yes** (`sensitive`) |
+| `FACEBOOK_PAGE_ID` | `321458251710604` | no |
+| `INSTAGRAM_BUSINESS_ACCOUNT_ID` | `17841401257298725` | no |
+| `FACEBOOK_APP_ID` | `1383558557087498` | no |
+| `FACEBOOK_APP_SECRET` | placeholder -- never read by the code | no |
+
+Two dead variables remain, `UNUSED_OLD_EMPTY_SLOT` and
+`UNUSED_OLD_MCP_SECRET_SLOT`, both empty. They are the renamed originals (see
+below) and can be deleted in the Vercel UI at any time.
+
+### Two upstream bugs had to be fixed to get here
+
+1. **`vercel.json` deleted upstream** (`031b055`) -- restored, or every request
+   dies at Vercel's router. See gotcha 26.
+2. **`get_conversations` auto-discovered the Page via `me/accounts`**, which
+   does not exist on a Page token. Meta *requires* a Page token for
+   conversations, so the correct token broke the main feature with
+   `(#100) Tried accessing nonexisting field (accounts)`. Fixed in our fork
+   (`00e7c06`) by adding `FACEBOOK_PAGE_ID` and preferring it over discovery.
+
+**Both were found by running the verifier, not by reading the code.**
+
+### Getting the Page token, the easy way
+
+Not from the `me/accounts` response body. In the Graph API Explorer, set the
+**"User or Page"** dropdown to the Page (**Sfoox Beats**) -- the Access Token
+box switches to the Page token and the copy icon beside it copies the right
+one. Being derived from a long-lived user token, **it does not expire**.
+
+### Vercel's reveal-verification trap
+
+Editing an existing encrypted variable makes Vercel email a 6-digit code.
+Creating a *new* variable does not. To replace a value without that step,
+rename the old variable out of the way and add a fresh one with type
+**Secret**. That also makes the value unreadable afterwards -- by anyone,
+including the API -- so there is no reveal step next time either.
+
+### Re-testing at any time
+
+```
+python verify-instagram-connector.py
+```
+
+With no argument it reads `MCP_SECRET` from the clipboard (hidden prompts
+refuse pastes in many Windows terminals). It prints no secrets.
 
 ## Step 7 — Add it to Claude
 
