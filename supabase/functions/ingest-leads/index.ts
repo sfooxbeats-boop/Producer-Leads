@@ -69,31 +69,13 @@ function normalizeInstagram(item: any) {
   }
 }
 
-function normalizeReddit(item: any) {
-  const username = item.username ?? ''
-  const text = [item.title, item.selftext].filter(Boolean).join(' — ')
-  return {
-    post_id: `reddit_${item.id}`,
-    platform: 'reddit',
-    username,
-    post_text: text,
-    post_url: item.url ?? '',
-    // Reddit has no Instagram equivalent; '' satisfies the NOT NULL column and
-    // signals to the Telegram/dashboard layer to link the Reddit profile instead.
-    instagram_url: '',
-    email: extractEmail(text),
-    match_tag: 'Music Lead',
-    posted_at: item.date ?? new Date().toISOString(),
-  }
-}
-
 // ─── Intent analysis ──────────────────────────────────────────────────────────
 // Keyword matching cannot separate "I need beats" from "check out my beat", so
 // every surviving post is read by a model that works out which direction the
 // request runs and writes the opener. Batched to stay inside the free tier.
 
 const SYSTEM_PROMPT = [
-  'You screen social media posts (Threads or Reddit) for sfoox, a music producer who makes and sells BEATS,',
+  'You screen social media posts for sfoox, a music producer who makes and sells BEATS,',
   'and runs a site that helps producers sell more beats.',
   '',
   'WHAT WE WANT: people who need something sfoox SELLS. That is beats, mixing, mastering,',
@@ -288,8 +270,8 @@ const LABELS: Record<string, string> = {
   UNREVIEWED: '⚠️ <b>UNREVIEWED</b>',
 }
 
-const PLATFORM_ICON: Record<string, string> = { threads: '🧵', instagram: '📸', reddit: '🟠' }
-const PLATFORM_LABEL: Record<string, string> = { threads: 'Threads', instagram: 'Instagram', reddit: 'Reddit' }
+const PLATFORM_ICON: Record<string, string> = { threads: '🧵', instagram: '📸' }
+const PLATFORM_LABEL: Record<string, string> = { threads: 'Threads', instagram: 'Instagram' }
 
 // Build the tap-to-send keyboard.
 //
@@ -311,11 +293,8 @@ const PLATFORM_LABEL: Record<string, string> = { threads: 'Threads', instagram: 
 //   2. `ig.me/m/<user>` is Meta's own documented deep link and opens the DM
 //      THREAD directly, not the profile page, so there is no hunting for the
 //      message button.
-//   3. Reddit goes further: its compose URL takes the message as a parameter,
-//      so the DM arrives already typed and only needs sending.
 function buildButtons(lead: any, icon: string): any[][] {
   const rows: any[][] = []
-  const isReddit = lead.platform === 'reddit'
 
   if (lead.dm) {
     // Telegram caps copy_text at 256 characters. DMs are capped at 40 words by
@@ -323,20 +302,12 @@ function buildButtons(lead: any, icon: string): any[][] {
     rows.push([{ text: '📋 Copy DM', copy_text: { text: lead.dm.slice(0, 256) } }])
   }
 
-  const reach = isReddit
-    ? {
-        text: '💬 Open DM (pre-filled)',
-        url: `https://www.reddit.com/message/compose/?to=${encodeURIComponent(lead.username)}`
-           + `&subject=${encodeURIComponent('your post')}`
-           + `&message=${encodeURIComponent((lead.dm ?? '').slice(0, 800))}`,
-      }
-    : {
-        // ig.me opens the conversation; instagram_url only opens the profile.
-        text: '💬 Open DM',
-        url: lead.username
-          ? `https://ig.me/m/${encodeURIComponent(lead.username)}`
-          : lead.instagram_url,
-      }
+  const reach = {
+    text: '💬 Open DM',
+    url: lead.username
+      ? `https://ig.me/m/${encodeURIComponent(lead.username)}`
+      : lead.instagram_url,
+  }
 
   rows.push([reach, { text: `${icon} View Post`, url: lead.post_url }])
   return rows
@@ -445,6 +416,9 @@ serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 })
 
   const platform = new URL(req.url).searchParams.get('platform') ?? 'threads'
+  if (platform.trim().toLowerCase() === 'reddit') {
+    return new Response('Reddit ingestion is disabled', { status: 410 })
+  }
   const body = await req.json()
 
   let items: any[] = []
@@ -464,7 +438,6 @@ serve(async (req) => {
 
   for (const item of items) {
     const lead = platform === 'instagram' ? normalizeInstagram(item)
-      : platform === 'reddit' ? normalizeReddit(item)
       : normalizeThreads(item)
     if (!lead.username || !lead.post_text) continue
     if (!withinWindow(lead.posted_at)) { stats.stale++; continue }

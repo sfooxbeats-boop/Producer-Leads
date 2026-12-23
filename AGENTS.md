@@ -28,7 +28,7 @@ Owner: sfooxbeats (sfooxbeats@gmail.com) — **complete beginner** in app develo
 | Layer | Tool | Notes |
 |-------|------|-------|
 | Lead scraping (cloud) | **Apify** (Actor `automation-lab/threads-scraper`) | 2x/day, pay-per-event, capped by free tier |
-| Lead scraping (local) | **local-scraper/** (Threads via Scrapling and Chrome, Reddit via OAuth) | Threads 3x/day + Reddit 2x/day, on owner's PC via Task Scheduler, $0 |
+| Lead scraping (local) | **local-scraper/** (Threads via Scrapling and Chrome) | Threads 3x/day plus logon, on owner's PC via Task Scheduler, $0 |
 | Lead ingestion | **Supabase Edge Function** (`ingest-leads`) | Filters by age, dedupes, reads intent via Gemini, fires Telegram |
 | Notifications | **Telegram Bot** (@ProducerLeadsbot) | Inline keyboard buttons for Instagram + post URL |
 | Frontend | Expo (React Native) SDK 54 + Expo Router 6 | Dashboard reads leads from Supabase |
@@ -88,13 +88,6 @@ SUPABASE_SERVICE_ROLE_KEY  # Auto-injected by Supabase
 SUPABASE_URL               # Auto-injected by Supabase
 ```
 
-Local scraper secrets (project `.env`, gitignored — read by
-`local-scraper/scrape_reddit.py`):
-```
-REDDIT_CLIENT_ID       # free "script" app from reddit.com/prefs/apps
-REDDIT_CLIENT_SECRET   # app-only OAuth; the account PASSWORD is never used
-```
-
 Use a signed-in Supabase CLI for deployment. Check account access on a 401. Keep tokens out of chat and git.
 
 ## Database Schema (Supabase)
@@ -125,7 +118,7 @@ CREATE TABLE leads (
 
 ## How the daily flow works
 
-Apify sends a dataset ID. Both local tasks send arrays directly to ingest-leads. Drop stale posts, existing post IDs and recently seen users before Gemini. Match results by input index. Save and notify only BUYER and flagged UNREVIEWED rows. Promoters and website leads are excluded. Historical rows can still have PRODUCER verdicts. Send a batch header only on the first successful insert. Telegram is the primary inbox.
+Apify sends a dataset ID. The local Threads task sends arrays directly to ingest-leads. Drop stale posts, existing post IDs and recently seen users before Gemini. Match results by input index. Save and notify only BUYER and flagged UNREVIEWED rows. Promoters and website leads are excluded. Historical rows can still have PRODUCER verdicts. Send a batch header only on the first successful insert. Telegram is the primary inbox.
 
 ## Apify resources (production)
 
@@ -182,18 +175,15 @@ History: daily runs on `top` sort cost $0.17 and projected $5.27/month, already 
 Switching to `recent` tripled it to $0.50/run because the run returned 108 posts instead
 of 30. That is what forced the per-run cap.
 
-## Deployment check for commit 05b8596
+## Deployment check
 
-Supabase confirmed ingest-leads version 22 active. Empty Threads and Reddit requests succeeded. An isolated Gemini check generated DMs for four buyer examples and skipped both sellers. Both scheduled tasks point to the updated local scripts. A local Threads check for "need drum kits" returned HTTP 200 with zero posts. Check actual yield before drawing conclusions.
+Supabase ingest-leads version 23 is active. The Threads endpoint returned HTTP 200 for an empty batch. Reddit is retired at the owner's request. The Windows task is disabled including logon, and the deployed endpoint returns HTTP 410 before Gemini, database writes or Telegram. No Reddit credentials are needed. Keep older rows and the archived script.
 
-Two sources still need credentials as of this check.
-
-- Apify rejected the Supabase APIFY_API_TOKEN with HTTP 401 (user-or-token-not-found). Replace the secret in Supabase with a valid token for the task and its datasets. Verify the task input after a successful callback. An empty webhook response alone does not prove Apify access.
-- Reddit's --check reported missing credentials. REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET were empty in the ignored .env. Confirm Reddit approval for commercial use before enabling this source, then run --check. A Ready status in Task Scheduler does not establish connectivity.
+Apify rejected its previous APIFY_API_TOKEN with HTTP 401. Verify task input and dataset access after replacing the secret. A successful empty webhook check alone does not establish Apify access.
 
 ## Current search configuration
 
-The local Threads scraper uses 15 phrases and Reddit uses 17 subreddit/search pairs. Read KEYWORDS in local-scraper/scrape_threads.py and SUBREDDIT_KEYWORDS in local-scraper/scrape_reddit.py for the exact lists. Both cover beats, production, mixing, mastering, drum kits, loops, sound kits, samples, one-shots and MIDI. Check scraper.log for actual yield. New phrases are experimental.
+The local Threads scraper uses 15 phrases in KEYWORDS in local-scraper/scrape_threads.py. They cover beats, production, mixing, mastering, drum kits, loops, sound kits, samples, one-shots and MIDI. Check scraper.log for actual yield. New phrases are experimental.
 
 After deployment, advanceTaskCursor upgrades the old Apify task input on its next successful Threads dataset callback if it still contains type beat, beats for sale or podcast audio editing. It replaces those searches with buyer queries, keeps other queries and rotates one place per callback. The following run uses the updated input. Check the task in Apify before assuming migration succeeded. Keep recent sort, the seven-day cutoff, two daily runs and the $0.055 cap. Local submissions do not update Apify.
 
@@ -235,9 +225,7 @@ the dataset separately; this script skips that and posts the array directly —
 found 54 unique posts → 24 leads. A second run 35 minutes later against the
 same 6 keywords found 56 posts but only 4 became new leads — the rest were
 already-seen duplicates. Threads doesn't have infinite fresh supply for a
-fixed keyword list; **this is why [Reddit](#reddit-scraper-fourth-lead-source-added-2026-09-04)
-was added as a second local source** rather than just running Threads more
-often.
+fixed keyword list.
 
 **Gotcha this uncovered:** `advanceTaskCursor()` in the Edge Function used to
 run for `platform=threads` regardless of caller, so this script was silently
@@ -262,17 +250,7 @@ The owner shuts the PC down at night, so the 09:00 / 16:00 / 21:00 daily
 triggers were missing their windows entirely. `WakeToRun` cannot help — it
 wakes a *sleeping* machine, not a powered-off one.
 
-Both tasks now carry a **`LogonTrigger` in addition to** their daily times, so
-a scrape happens whenever the PC is switched on:
-
-| Task | Daily triggers | Logon delay |
-|---|---|---|
-| `ProducerLeads-LocalThreadsScraper` | 09:00 / 16:00 / 21:00 | `PT2M` |
-| `ProducerLeads-RedditScraper` | 10:00 / 18:00 | `PT5M` |
-
-The delays stagger the two so they don't both launch Chrome into a machine
-that is still finishing boot. Duplicate delivery is not a concern — `post_id`
-dedup in `ingest-leads` already covers a logon run landing near a daily one.
+The active ProducerLeads-LocalThreadsScraper task runs at 09:00, 16:00 and 21:00 plus two minutes after logon. The retired ProducerLeads-RedditScraper task stays disabled.
 
 **How to add a logon trigger — the cmdlets don't work, the XML does.** This
 was previously recorded here as impossible. It isn't; the earlier attempt just
@@ -315,8 +293,7 @@ and both scrapers log exclusively through `print()`, so a silent run would also
 be an undiagnosable one. The launcher redirects `stdout`/`stderr` into
 `local-scraper/scraper.log` (self-truncating past 1 MB), stamps each run, and
 catches tracebacks that would otherwise vanish with the console. It forwards
-extra arguments through, so `pythonw.exe run_hidden.py scrape_reddit.py
-makinghiphop "need beats"` still works for one-off testing.
+extra arguments through, so `pythonw.exe run_hidden.py scrape_threads.py "need beats"` still works for one-off testing.
 
 `scraper.log` is the first place to look when leads stop arriving.
 
@@ -335,43 +312,6 @@ while unplugged. Fixed via `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 on `New-ScheduledTaskSettingsSet` — note these are separate parameters from
 `-DisallowStartIfOnBatteries:$false` and `-StopIfGoingOnBatteries:$false`,
 which don't exist as settable switches on that cmdlet.
-
-## Reddit
-
-Use local-scraper/scrape_reddit.py and the official Reddit API with REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET in the environment or ignored project .env. Anonymous Reddit search stopped working. Search results include authors. Keep the seven-day window and 50 results per query. Use the script's --check option for credentials. Check scraper.log for errors. Reddit links open the author's profile for manual outreach.
-
-### ⛔ Automated Reddit DMs — deliberately not built
-
-Asked for on 2026-12-04 and **declined, with the reason recorded here so it
-isn't re-litigated.** Reddit's own
-[Spam policy](https://support.reddithelp.com/hc/en-us/articles/360043504051-Spam)
-defines spam as *"repeated or unsolicited actions (whether automated or manual)
-that negatively affect users"* and lists **"sending large amounts of
-unsolicited chat or private messages"** as a likely violation, alongside *"using
-tools (e.g., bots, generative AI tools) that ... facilitate the proliferation of
-spam."* Hand-written-by-Gemini doesn't exempt it; volume and unsolicitedness are
-the test. Most of the subreddits above restrict PMs outright on top of that.
-
-Automating it would risk the account the DMs must be sent from — the same
-account-ban risk the no-login design of this whole folder exists to avoid, and
-the same conclusion already reached for
-[Instagram and Threads](#telegram-bot-info).
-
-**What exists instead:** the Telegram message for each Reddit lead carries a
-**pre-filled** compose link (`reddit.com/message/compose/?to=&subject=&message=`),
-so Gemini's DM is already in the box and sending is one tap plus a human
-decision. That is the automation ceiling on this platform.
-
-**Instagram itself was tested and ruled out** as a fourth source: hashtag
-pages (`/explore/tags/...`) — the only way to discover posts by topic rather
-than a known username — redirect straight to Instagram's login wall (302 →
-`/accounts/login/`). A plain profile page loads fine, but that's no use for
-lead discovery. Confirmed 2026-09-04; don't re-attempt without a different
-approach (e.g. a logged-in session, which reopens the account-risk problem
-this whole local-scraper approach was built to avoid).
-
-To run manually: `venv\Scripts\python.exe scrape_reddit.py` (all pairs) or
-`... scrape_reddit.py makinghiphop "need beats"` (one pair, for testing).
 
 ## b2b-leads — music businesses for custom beat work (added 2026-11-14)
 
@@ -522,9 +462,7 @@ npx expo export --platform web && cp privacy.html dist/privacy.html
 - Each lead message carries a **tap-to-send keyboard** (rebuilt 2026-12-04 by
   `buildButtons()`): `📋 Copy DM` puts the whole Gemini-written message on the
   clipboard via Telegram's `copy_text` button, `💬 Open DM` opens the actual DM
-  thread, and `🧵 View Post` opens the original post. Reddit's button goes
-  further and arrives **pre-filled** — its compose URL takes the message as a
-  query parameter.
+  thread, and `🧵 View Post` opens the original post.
 - **`💬 Open DM` uses `https://ig.me/m/<username>`, not `instagram.com/<username>`.**
   ig.me is Meta's own documented deep link and opens the conversation; the plain
   profile URL only opens their page, leaving you to find the message button.
@@ -626,9 +564,7 @@ not transfer to Instagram, and we hold no phone numbers for these leads.
 17. **Gemini keys from AI Studio can start with `AQ.` rather than `AIza`.** Both are valid. They authenticate via the `x-goog-api-key` header or `?key=`, **not** as a `Bearer` token (that returns 401).
 18. **AI Studio needs a Google Cloud project** before it will enable the "Create key" button. Create one free at console.cloud.google.com first; no card required.
 19. **Bash heredocs mangle this file's template literals.** Writing `index.ts` through a `cat <<'EOF'` heredoc fails with "unexpected EOF". Use the Write tool for that file.
-20. **`old.reddit.com` returns 200 for a block.** Anonymous requests get a "Welcome to Reddit / Log in or sign up" page with a **200** status and ~339 KB of body, so a status-code check reads it as success. Check for actual result markup, not the status. See the [Reddit section](#-fixed-2026-12-04--rewritten-onto-the-official-reddit-api).
-21. **Reddit API calls go to `oauth.reddit.com`, not `www.reddit.com`.** The token request is the one exception (`www.reddit.com/api/v1/access_token`). Using `www` for API calls returns 403 — the same 403 that looks like a block.
-22. **Reddit's bearer header is lowercase.** `Authorization: bearer <token>`, per Reddit's own examples, not `Bearer`.
+20–22. Retired Reddit troubleshooting entries.
 23. **No `pages_*` permissions in the Graph API Explorer?** Add the **Facebook
     Login for Business** product to the app. Until you do, the permission list
     jumps from `paid_marketing_messages` straight to `private_computation_access`
