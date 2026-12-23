@@ -401,6 +401,17 @@ All six checks pass against the production deployment:
 `get_conversations` passing also proves the **Connected Tools toggle** from
 step 1 is already on -- it was never actually confirmed before.
 
+**Confirmed again from inside Claude itself**, through the installed custom
+connector rather than the test script: `validate_access_token` valid,
+`get_profile_info` returned @sfoox_beats (990 followers, 33 posts), and
+`get_conversations` returned 10 real threads, the newest the same day. The
+connector is in service.
+
+**Known cosmetic limit:** `get_conversations` returns `participants` and
+`message_count` as `null` -- the list call asks for fields Meta only populates
+per-thread. Use `get_conversation_messages` with a conversation id to see who
+and what. Not worth patching.
+
 ### Final environment variables
 
 | Name | Value | Secret? |
