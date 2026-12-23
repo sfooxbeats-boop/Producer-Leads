@@ -182,6 +182,15 @@ History: daily runs on `top` sort cost $0.17 and projected $5.27/month, already 
 Switching to `recent` tripled it to $0.50/run because the run returned 108 posts instead
 of 30. That is what forced the per-run cap.
 
+## Deployment check for commit 05b8596
+
+Supabase confirmed ingest-leads version 22 active. Empty Threads and Reddit requests succeeded. An isolated Gemini check generated DMs for four buyer examples and skipped both sellers. Both scheduled tasks point to the updated local scripts. A local Threads check for "need drum kits" returned HTTP 200 with zero posts. Check actual yield before drawing conclusions.
+
+Two sources still need credentials as of this check.
+
+- Apify rejected the Supabase APIFY_API_TOKEN with HTTP 401 (user-or-token-not-found). Replace the secret in Supabase with a valid token for the task and its datasets. Verify the task input after a successful callback. An empty webhook response alone does not prove Apify access.
+- Reddit's --check reported missing credentials. REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET were empty in the ignored .env. Confirm Reddit approval for commercial use before enabling this source, then run --check. A Ready status in Task Scheduler does not establish connectivity.
+
 ## Current search configuration
 
 The local Threads scraper uses 15 phrases and Reddit uses 17 subreddit/search pairs. Read KEYWORDS in local-scraper/scrape_threads.py and SUBREDDIT_KEYWORDS in local-scraper/scrape_reddit.py for the exact lists. Both cover beats, production, mixing, mastering, drum kits, loops, sound kits, samples, one-shots and MIDI. Check scraper.log for actual yield. New phrases are experimental.
