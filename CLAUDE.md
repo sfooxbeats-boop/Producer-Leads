@@ -557,6 +557,22 @@ list says what was *requested*; the granular table says which Page and which
 Instagram account each scope was actually granted on. Only the latter proves the
 token can reach the right inbox.
 
+**Composio Instagram connection (added 2026-12-26) -- use this one.** The
+self-hosted ig-mcp connector's Page token **expired on 2026-12-23** (it was
+not long-lived after all, contrary to the note above). The owner then
+connected Instagram through **Composio** (account `sfoox_beats`, Instagram
+Login, Composio refreshes the token itself). Verified 2026-12-26: profile
+(991 followers) and the full DM inbox read correctly. It covers DMs
+(list/read/send/react/quick replies), posts/reels/carousels/stories
+publishing, comments (read/reply/hide/delete) and account/post insights.
+The 24h reply window and no-cold-DM rule still apply -- `INSTAGRAM_SEND_TEXT_MESSAGE`
+cannot start a thread and fails with subcode 2534022 outside the window.
+
+**Composio's Gmail is a different Google account** (`soufianremdane@gmail.com`),
+not `sfooxbeats@gmail.com`. Don't send client email through it. Claude's own
+Gmail connector reported "requires authentication" on 2026-12-25 and needs
+reconnecting as sfooxbeats before Claude can email clients.
+
 **Not relevant, though it gets raised:** WhatsApp Cloud API *does* allow
 business-initiated messages — but only pre-approved templates, only to users who
 opted in, billed per conversation. Different product, different rules; it does
