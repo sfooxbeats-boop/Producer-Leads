@@ -573,6 +573,19 @@ not `sfooxbeats@gmail.com`. Don't send client email through it. Claude's own
 Gmail connector reported "requires authentication" on 2026-12-25 and needs
 reconnecting as sfooxbeats before Claude can email clients.
 
+**Instagram emails go to the beat campaign list (added 2026-12-26).** Owner's ask:
+whenever someone sends their email in a DM, add it to the list beat campaigns go
+to. That list is NOT Kit and NOT the Resend connector (that one is LoopGem's
+newsletter, for producers). It is Cloudflare KV `mailer:contacts`, read by the
+`sfoox-mailer` worker in the separate `Sfox Beats` project, with a PC copy in
+`%USERPROFILE%\SfooxBeatMail\contacts*.csv`. `add-beat-contact.py <email> <username>`
+adds one person to both (skips duplicates and unsubscribed people, sends nothing).
+The app's scheduled task `instagram-emails-to-beat-list` runs it daily at 12:00,
+reading DMs through Composio. New people join from the NEXT campaign: a running
+campaign has its recipients fixed at the start. As of 2026-12-26 the mailer is
+**stopped** (network error 2026-12-06, 169 people still pending); only the owner
+decides to resume it, because his Gmail was locked once for sending volume.
+
 **Not relevant, though it gets raised:** WhatsApp Cloud API *does* allow
 business-initiated messages — but only pre-approved templates, only to users who
 opted in, billed per conversation. Different product, different rules; it does
