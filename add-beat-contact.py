@@ -13,7 +13,7 @@ What it does, in order:
 It never sends an email and never starts, stops or resumes a campaign.
 No email address is stored in this repo (it is public).
 """
-import csv, datetime, json, os, re, shutil, subprocess, sys, tempfile
+import csv, datetime, json, os, re, shutil, subprocess, sys, tempfile, time
 
 SITE = r"C:\Users\KATANA\Desktop\Sfox Beats"           # has wrangler and the login
 DATA = os.path.join(os.path.expanduser("~"), "SfooxBeatMail")
@@ -38,6 +38,14 @@ def live_list():
     return people
 
 
+def local_rows():
+    """People this script added before: {email: still wanted?}."""
+    if not os.path.exists(LOCAL):
+        return {}
+    with open(LOCAL, encoding="utf-8", newline="") as f:
+        return {r["Email"]: r["Unsubscribed"].strip().lower() != "yes" for r in csv.DictReader(f)}
+
+
 def main():
     args = [a for a in sys.argv[1:] if a != "--dry-run"]
     if len(args) != 2:
@@ -48,36 +56,45 @@ def main():
     if not re.fullmatch(r"[A-Za-z0-9._]{1,30}", who):
         sys.exit("INVALID: that does not look like an Instagram username")
 
-    people = live_list()
+    people, mine = live_list(), local_rows()
     if email in people:
         print(f"ALREADY ON LIST: {email} ({len(people)} people)")
         return
     state = json.loads(wrangler("get", "mailer:state"))
-    if email in state.get("unsubscribed", []) or email in state.get("bounced", []):
+    gone = set(state.get("unsubscribed", [])) | set(state.get("bounced", []))
+    gone |= {e for e, wanted in mine.items() if not wanted}
+    if email in gone:
         print(f"SKIPPED: {email} unsubscribed or bounced before")
         return
     if "--dry-run" in sys.argv:
         print(f"WOULD ADD: {email} ({len(people)} -> {len(people) + 1} people)")
         return
 
+    # Cloudflare can serve a copy of the list up to a minute old. Putting back anyone added
+    # moments ago stops two quick adds in a row from losing the first person.
+    updated = people + [e for e in mine if e not in people and e not in gone and e != email] + [email]
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as t:
-        json.dump(people + [email], t)
+        json.dump(updated, t)
     try:
         wrangler("put", "mailer:contacts", "--path", t.name)
     finally:
         os.unlink(t.name)
 
-    new = not os.path.exists(LOCAL)
-    with open(LOCAL, "a", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        if new:
-            w.writerow(["Name", "Email", "Added on", "Unsubscribed"])
-        w.writerow([who, email, datetime.date.today().isoformat(), "no"])
+    if email not in mine:
+        new = not os.path.exists(LOCAL)
+        with open(LOCAL, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            if new:
+                w.writerow(["Name", "Email", "Added on", "Unsubscribed"])
+            w.writerow([who, email, datetime.date.today().isoformat(), "no"])
 
-    after = live_list()
-    if email not in after or len(after) != len(people) + 1:
-        sys.exit(f"CHECK: saved, but the live list does not show it yet ({len(after)} people). Look again in a minute.")
-    print(f"ADDED: {email} ({len(people)} -> {len(after)} people)")
+    for _ in range(6):
+        after = live_list()
+        if set(updated) <= set(after):
+            print(f"ADDED: {email} ({len(after)} people on the list)")
+            return
+        time.sleep(12)
+    sys.exit("CHECK: saved, but the live list still does not show it. Run the same command again in a minute.")
 
 
 if __name__ == "__main__":
