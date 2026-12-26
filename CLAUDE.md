@@ -582,9 +582,10 @@ newsletter, for producers). It is Cloudflare KV `mailer:contacts`, read by the
 adds one person to both (skips duplicates and unsubscribed people, sends nothing).
 The app's scheduled task `instagram-emails-to-beat-list` runs it daily at 12:00,
 reading DMs through Composio. New people join from the NEXT campaign: a running
-campaign has its recipients fixed at the start. As of 2026-12-26 the mailer is
-**stopped** (network error 2026-12-06, 169 people still pending); only the owner
-decides to resume it, because his Gmail was locked once for sending volume.
+campaign has its recipients fixed at the start. The mailer stopped on 2026-12-06
+(dropped connection, not a Google refusal) and was resumed on 2026-12-26 with the
+owner's OK; sends confirmed. Any error stops it again until he says to resume,
+because his Gmail was locked once for sending volume.
 
 **Not relevant, though it gets raised:** WhatsApp Cloud API *does* allow
 business-initiated messages — but only pre-approved templates, only to users who
